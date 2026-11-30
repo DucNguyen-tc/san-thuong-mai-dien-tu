@@ -117,6 +117,31 @@ export class RagService {
   }
 
   /**
+   * Chia nhỏ văn bản, tạo vector embedding và lưu vào bảng document_chunks
+   */
+  private async insertChunksForDocument(documentId: string, title: string, originalContent: string): Promise<number> {
+    const textChunks = this.splitIntoChunks(originalContent);
+    console.log(`[RAG Ingestion] Document "${title}" chia thành ${textChunks.length} chunks.`);
+
+    for (let i = 0; i < textChunks.length; i++) {
+      const chunkText = textChunks[i];
+      const vector = await embeddingService.generateEmbedding(chunkText);
+      const vectorString = `[${vector.join(',')}]`;
+
+      await prisma.$executeRawUnsafe(
+        `INSERT INTO document_chunks (document_id, chunk_index, content, embedding, created_at)
+         VALUES ($1::uuid, $2, $3, $4::vector, NOW())`,
+        documentId,
+        i + 1,
+        chunkText,
+        vectorString
+      );
+    }
+
+    return textChunks.length;
+  }
+
+  /**
    * Nạp tài liệu vào Knowledge Base (Lưu document + chunks + embedding vector)
    */
   async ingestDocument(title: string, sourceType: string, originalContent: string) {
@@ -129,25 +154,101 @@ export class RagService {
       },
     });
 
-    const textChunks = this.splitIntoChunks(originalContent);
-    console.log(`[RAG Ingestion] Document "${title}" chia thành ${textChunks.length} chunks.`);
+    const chunkCount = await this.insertChunksForDocument(doc.id, title, originalContent);
+    return { ...doc, chunkCount };
+  }
 
-    for (let i = 0; i < textChunks.length; i++) {
-      const chunkText = textChunks[i];
-      const vector = await embeddingService.generateEmbedding(chunkText);
-      const vectorString = `[${vector.join(',')}]`;
+  /**
+   * Lấy danh sách toàn bộ tài liệu trong Knowledge Base kèm số lượng chunk
+   */
+  async listDocuments() {
+    const docs = await prisma.knowledgeDocument.findMany({
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        _count: {
+          select: { chunks: true },
+        },
+      },
+    });
 
-      await prisma.$executeRawUnsafe(
-        `INSERT INTO document_chunks (document_id, chunk_index, content, embedding, created_at)
-         VALUES ($1::uuid, $2, $3, $4::vector, NOW())`,
-        doc.id,
-        i + 1,
-        chunkText,
-        vectorString
-      );
+    return docs.map(({ _count, ...doc }) => ({
+      ...doc,
+      chunkCount: _count.chunks,
+    }));
+  }
+
+  /**
+   * Cập nhật tài liệu; tự động re-chunk & re-embed nếu nội dung thay đổi
+   */
+  async updateDocument(
+    id: string,
+    input: { title?: string; sourceType?: string; originalContent?: string; isActive?: boolean }
+  ) {
+    const existing = await prisma.knowledgeDocument.findUnique({ where: { id } });
+    if (!existing) {
+      const err: any = new Error('Không tìm thấy tài liệu chính sách');
+      err.status = 404;
+      throw err;
     }
 
-    return doc;
+    const updated = await prisma.knowledgeDocument.update({
+      where: { id },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.sourceType !== undefined ? { sourceType: input.sourceType } : {}),
+        ...(input.originalContent !== undefined ? { originalContent: input.originalContent } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      },
+    });
+
+    const contentChanged =
+      input.originalContent !== undefined &&
+      input.originalContent.trim() !== existing.originalContent.trim();
+
+    if (contentChanged) {
+      await prisma.documentChunk.deleteMany({ where: { documentId: id } });
+      await this.insertChunksForDocument(id, updated.title, updated.originalContent);
+    }
+
+    const chunkCount = await prisma.documentChunk.count({ where: { documentId: id } });
+    return { ...updated, chunkCount };
+  }
+
+  /**
+   * Bật/tắt trạng thái kích hoạt của tài liệu
+   */
+  async toggleDocumentStatus(id: string) {
+    const existing = await prisma.knowledgeDocument.findUnique({ where: { id } });
+    if (!existing) {
+      const err: any = new Error('Không tìm thấy tài liệu chính sách');
+      err.status = 404;
+      throw err;
+    }
+
+    const updated = await prisma.knowledgeDocument.update({
+      where: { id },
+      data: { isActive: !existing.isActive },
+      include: {
+        _count: { select: { chunks: true } },
+      },
+    });
+
+    const { _count, ...doc } = updated;
+    return { ...doc, chunkCount: _count.chunks };
+  }
+
+  /**
+   * Xóa tài liệu (tự động xóa cascade các document_chunks)
+   */
+  async deleteDocument(id: string) {
+    const existing = await prisma.knowledgeDocument.findUnique({ where: { id } });
+    if (!existing) {
+      const err: any = new Error('Không tìm thấy tài liệu chính sách');
+      err.status = 404;
+      throw err;
+    }
+
+    await prisma.knowledgeDocument.delete({ where: { id } });
   }
 
   /**
@@ -230,7 +331,7 @@ export class RagService {
       }
 
       if (filtered.length === 0) {
-        return this.fallbackKeywordSearch(query, topK);
+        return this.fallbackKeywordSearch(query, topK, threshold);
       }
       return filtered;
     } catch (err: any) {
@@ -238,21 +339,21 @@ export class RagService {
         return staticMatches.slice(0, topK);
       }
       // Fallback tìm kiếm theo từ khóa nếu DB chưa cài pgvector hoặc offline
-      return this.fallbackKeywordSearch(query, topK);
+      return this.fallbackKeywordSearch(query, topK, threshold);
     }
   }
 
   /**
    * Fallback tìm kiếm từ khóa khi pgvector chưa kích hoạt hoặc DB offline
    */
-  private async fallbackKeywordSearch(query: string, topK = 3): Promise<RagChunkResult[]> {
+  private async fallbackKeywordSearch(query: string, topK = 3, threshold = 0.45): Promise<RagChunkResult[]> {
     const unaccentedQ = removeVietnameseTones(query);
     const keywords = unaccentedQ
       .split(/\s+/)
       .filter((w) => w.length > 2);
 
     if (keywords.length === 0) {
-      return STATIC_POLICIES.slice(0, topK);
+      return threshold <= 0.5 ? STATIC_POLICIES.slice(0, topK) : [];
     }
 
     let chunks: any[] = [];
@@ -294,7 +395,7 @@ export class RagService {
           score: Math.round(calculatedScore * 100) / 100,
         };
       })
-      .filter((c) => c.score >= 0.45);
+      .filter((c) => c.score >= threshold);
 
     // Loại bỏ trùng lặp tiêu đề
     const unique = scored.filter((item, index, self) =>

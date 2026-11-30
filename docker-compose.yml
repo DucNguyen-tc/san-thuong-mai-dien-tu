@@ -210,6 +210,7 @@ services:
       DATABASE_URL: "postgresql://admin:1234567@postgres:5432/support_db"
       RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672"
       AI_SERVICE_URL: "http://ai-service:3010"
+      ORDER_SERVICE_URL: "http://order-service:3004"
       NOTIFICATION_SERVICE_URL: "http://notification-service:3006"
       IDENTITY_SERVICE_URL: "http://identity-service:3001"
     depends_on:

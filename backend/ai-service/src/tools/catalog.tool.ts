@@ -253,7 +253,76 @@ function removeVietnameseTones(str: string): string {
     .toLowerCase();
 }
 
+const CATEGORY_MATCHERS: Record<keyof typeof SYSTEM_CATEGORIES, { slugs: string[]; names: string[] }> = {
+  HOME_LIVING: { slugs: ['nha-cua-doi-song', 'nh-c-a-i-s-ng'], names: ['nhà cửa & đời sống'] },
+  KITCHEN: { slugs: ['kitchen-accessories', 'kitchen-appliances'], names: ['phụ kiện bếp', 'thiết bị nhà bếp'] },
+  FURNITURE: { slugs: ['furniture'], names: ['nội thất'] },
+  DECORATION: { slugs: ['home-decoration'], names: ['đồ trang trí'] },
+  GROCERIES: { slugs: ['groceries'], names: ['tạp hóa'] },
+
+  HEALTH_BEAUTY: { slugs: ['suc-khoe-lam-dep', 's-c-kh-e-l-m-p'], names: ['sức khỏe & làm đẹp'] },
+  BEAUTY: { slugs: ['beauty'], names: ['mỹ phẩm'] },
+  FRAGRANCES: { slugs: ['fragrances', 'perfume'], names: ['nước hoa', 'nước hoa cao cấp'] },
+  SKIN_CARE: { slugs: ['skin-care', 'personal-care'], names: ['chăm sóc da', 'chăm sóc cá nhân'] },
+
+  FASHION: { slugs: ['thoi-trang', 'th-i-trang'], names: ['thời trang'] },
+  MENS_SHIRTS: { slugs: ['mens-shirts', 'mens-apparel'], names: ['áo nam', 'thời trang nam'] },
+  MENS_SHOES: { slugs: ['mens-shoes', 'sport-shoes'], names: ['giày nam', 'giày thể thao'] },
+  MENS_WATCHES: { slugs: ['mens-watches', 'watches-jewelry'], names: ['đồng hồ nam'] },
+  WOMENS_WATCHES: { slugs: ['womens-watches'], names: ['đồng hồ nữ'] },
+  SUNGLASSES: { slugs: ['sunglasses'], names: ['kính râm'] },
+  WOMENS_BAGS: { slugs: ['womens-bags', 'bags-wallets'], names: ['túi xách nữ', 'túi xách & balo'] },
+  WOMENS_DRESSES: { slugs: ['womens-dresses', 'womens-apparel'], names: ['váy nữ', 'thời trang nữ'] },
+  WOMENS_JEWELLERY: { slugs: ['womens-jewellery'], names: ['trang sức nữ'] },
+  WOMENS_SHOES: { slugs: ['womens-shoes'], names: ['giày nữ'] },
+  TOPS: { slugs: ['tops'], names: ['áo nữ'] },
+
+  SPORTS_VEHICLES: { slugs: ['the-thao-xe', 'th-thao-xe'], names: ['thể thao & xe'] },
+  MOTORCYCLE: { slugs: ['motorcycle'], names: ['xe máy'] },
+  SPORTS_ACCESSORIES: { slugs: ['sports-accessories', 'camping-outdoor'], names: ['phụ kiện thể thao'] },
+  VEHICLE: { slugs: ['vehicle'], names: ['phương tiện'] },
+
+  ELECTRONICS: { slugs: ['dien-tu', '-i-n-t-'], names: ['điện tử'] },
+  SMARTPHONES: { slugs: ['smartphones'], names: ['điện thoại'] },
+  LAPTOPS: { slugs: ['laptops'], names: ['laptop'] },
+  TABLETS: { slugs: ['tablets'], names: ['máy tính bảng'] },
+  MOBILE_ACCESSORIES: { slugs: ['mobile-accessories', 'accessories', 'audio', 'smartwatch'], names: ['phụ kiện điện thoại'] },
+};
+
 export class CatalogTool {
+  private categoryCache: { data: typeof SYSTEM_CATEGORIES; expiresAt: number } | null = null;
+
+  /**
+   * Tự động lấy UUID danh mục thật từ catalog-service theo slug/name (cache 5 phút)
+   * Giúp tương thích trên mọi môi trường DB khác nhau thay vì phụ thuộc UUID cứng.
+   */
+  private async getResolvedCategories(): Promise<typeof SYSTEM_CATEGORIES> {
+    if (this.categoryCache && Date.now() < this.categoryCache.expiresAt) {
+      return this.categoryCache.data;
+    }
+
+    const resolved = { ...SYSTEM_CATEGORIES };
+    try {
+      const res = await axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/categories`, { timeout: 2000 });
+      const list: Array<{ id: string; slug?: string; name?: string }> = res.data?.data || [];
+      if (Array.isArray(list) && list.length > 0) {
+        (Object.keys(CATEGORY_MATCHERS) as Array<keyof typeof SYSTEM_CATEGORIES>).forEach((key) => {
+          const matcher = CATEGORY_MATCHERS[key];
+          const found =
+            list.find((c) => c.slug && matcher.slugs.includes(c.slug.toLowerCase())) ||
+            list.find((c) => c.name && matcher.names.includes(c.name.toLowerCase().trim()));
+          if (found?.id) {
+            resolved[key] = found.id;
+          }
+        });
+        this.categoryCache = { data: resolved, expiresAt: Date.now() + 5 * 60 * 1000 };
+      }
+    } catch {
+      // Giữ mặc định SYSTEM_CATEGORIES nếu catalog-service tạm thời chưa phản hồi
+    }
+    return resolved;
+  }
+
   /**
    * Tool 1: search_products — Tìm kiếm sản phẩm
    * Gọi catalog-service:3002/api/catalog/products
@@ -268,6 +337,7 @@ export class CatalogTool {
   }): Promise<ToolExecutionResult> {
     const { query = '', category_id, min_price, max_price, sort, limit = 5 } = params;
     console.log(`[CatalogTool] Đang tìm kiếm sản phẩm với từ khóa: "${query}" (limit: ${limit})`);
+    const cats = await this.getResolvedCategories();
 
     let rawProducts: any[] = [];
     const lowerQ = query.toLowerCase();
@@ -314,7 +384,7 @@ export class CatalogTool {
       lowerQ.includes('đời sống') || unaccentedQ.includes('doi song') ||
       lowerQ.includes('thiết bị gia đình') || unaccentedQ.includes('thiet bi gia dinh')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.HOME_LIVING;
+      detectedCatId = cats.HOME_LIVING;
       isRootCat = true;
     } else if (
       lowerQ.includes('nội thất') || unaccentedQ.includes('noi that') ||
@@ -322,7 +392,7 @@ export class CatalogTool {
       lowerQ.includes('sofa') || lowerQ.includes('giường') ||
       lowerQ.includes('tủ') || lowerQ.includes('bồn rửa')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.FURNITURE;
+      detectedCatId = cats.FURNITURE;
     } else if (
       lowerQ.includes('bếp') || unaccentedQ.includes('bep') ||
       lowerQ.includes('nồi') || /\bnoi\b/i.test(unaccentedQ) ||
@@ -332,19 +402,19 @@ export class CatalogTool {
       lowerQ.includes('dao') || lowerQ.includes('thớt') ||
       lowerQ.includes('thìa') || lowerQ.includes('muỗng')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.KITCHEN;
+      detectedCatId = cats.KITCHEN;
     } else if (
       lowerQ.includes('trang trí') || unaccentedQ.includes('trang tri') ||
       lowerQ.includes('decor') || lowerQ.includes('đèn bàn') ||
       lowerQ.includes('chậu cây')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.DECORATION;
+      detectedCatId = cats.DECORATION;
     } else if (
       lowerQ.includes('tạp hóa') || unaccentedQ.includes('tap hoa') ||
       lowerQ.includes('cà phê') || unaccentedQ.includes('ca phe') ||
       lowerQ.includes('khăn giấy') || lowerQ.includes('gạo')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.GROCERIES;
+      detectedCatId = cats.GROCERIES;
     }
 
     // B. SỨC KHỎE & LÀM ĐẸP / MỸ PHẨM / NƯỚC HOA
@@ -353,7 +423,7 @@ export class CatalogTool {
       lowerQ.includes('làm đẹp') || unaccentedQ.includes('lam dep') ||
       lowerQ.includes('sắc đẹp') || lowerQ.includes('beauty')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.HEALTH_BEAUTY;
+      detectedCatId = cats.HEALTH_BEAUTY;
       isRootCat = true;
     } else if (
       lowerQ.includes('mỹ phẩm') || unaccentedQ.includes('my pham') ||
@@ -361,19 +431,19 @@ export class CatalogTool {
       lowerQ.includes('mascara') || lowerQ.includes('phấn') ||
       lowerQ.includes('trang điểm') || lowerQ.includes('makeup')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.BEAUTY;
+      detectedCatId = cats.BEAUTY;
     } else if (
       lowerQ.includes('nước hoa') || unaccentedQ.includes('nuoc hoa') ||
       lowerQ.includes('dầu thơm') || unaccentedQ.includes('dau thom') ||
       lowerQ.includes('perfume') || lowerQ.includes('fragrance')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.FRAGRANCES;
+      detectedCatId = cats.FRAGRANCES;
     } else if (
       lowerQ.includes('chăm sóc da') || unaccentedQ.includes('cham soc da') ||
       lowerQ.includes('dưỡng da') || lowerQ.includes('sữa tắm') ||
       lowerQ.includes('sữa rửa mặt') || lowerQ.includes('skincare')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.SKIN_CARE;
+      detectedCatId = cats.SKIN_CARE;
     }
 
     // C. THỜI TRANG & PHỤ KIỆN
@@ -382,44 +452,44 @@ export class CatalogTool {
       lowerQ.includes('quần áo') || unaccentedQ.includes('quan ao') ||
       lowerQ.includes('đồ mặc') || lowerQ.includes('outfit')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.FASHION;
+      detectedCatId = cats.FASHION;
       isRootCat = true;
     } else if (
       lowerQ.includes('áo nam') || unaccentedQ.includes('ao nam') ||
       lowerQ.includes('sơ mi') || lowerQ.includes('áo thun')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.MENS_SHIRTS;
+      detectedCatId = cats.MENS_SHIRTS;
     } else if (
       lowerQ.includes('giày nam') || unaccentedQ.includes('giay nam') ||
       lowerQ.includes('sneaker') || lowerQ.includes('giày thể thao') ||
       lowerQ.includes('nike') || lowerQ.includes('puma') || lowerQ.includes('jordan')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.MENS_SHOES;
+      detectedCatId = cats.MENS_SHOES;
     } else if (
       lowerQ.includes('váy') || unaccentedQ.includes('vay') ||
       lowerQ.includes('đầm') || unaccentedQ.includes('dam')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.WOMENS_DRESSES;
+      detectedCatId = cats.WOMENS_DRESSES;
     } else if (
       lowerQ.includes('túi xách') || unaccentedQ.includes('tui xach') ||
       lowerQ.includes('túi nữ') || lowerQ.includes('balo')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.WOMENS_BAGS;
+      detectedCatId = cats.WOMENS_BAGS;
     } else if (
       lowerQ.includes('kính râm') || unaccentedQ.includes('kinh ram') ||
       lowerQ.includes('kính mát') || unaccentedQ.includes('kinh mat')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.SUNGLASSES;
+      detectedCatId = cats.SUNGLASSES;
     } else if (
       lowerQ.includes('trang sức') || unaccentedQ.includes('trang suc') ||
       lowerQ.includes('khuyên tai') || lowerQ.includes('bông tai')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.WOMENS_JEWELLERY;
+      detectedCatId = cats.WOMENS_JEWELLERY;
     } else if (
       lowerQ.includes('giày nữ') || unaccentedQ.includes('giay nu') ||
       lowerQ.includes('cao gót')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.WOMENS_SHOES;
+      detectedCatId = cats.WOMENS_SHOES;
     }
 
     // D. THỂ THAO & XE
@@ -427,19 +497,19 @@ export class CatalogTool {
       lowerQ.includes('thể thao') || unaccentedQ.includes('the thao') ||
       lowerQ.includes('vợt') || lowerQ.includes('tennis') || lowerQ.includes('bóng chuyền')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.SPORTS_ACCESSORIES;
+      detectedCatId = cats.SPORTS_ACCESSORIES;
     } else if (
       lowerQ.includes('xe máy') || unaccentedQ.includes('xe may') ||
       lowerQ.includes('mô tô') || unaccentedQ.includes('mo to') ||
       lowerQ.includes('scooter') || lowerQ.includes('kawasaki')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.MOTORCYCLE;
+      detectedCatId = cats.MOTORCYCLE;
     } else if (
       lowerQ.includes('ô tô') || unaccentedQ.includes('o to') ||
       lowerQ.includes('xe hơi') || unaccentedQ.includes('xe hoi') ||
       lowerQ.includes('phương tiện')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.VEHICLE;
+      detectedCatId = cats.VEHICLE;
     }
 
     // E. ĐIỆN TỬ & CÔNG NGHỆ
@@ -449,40 +519,40 @@ export class CatalogTool {
       lowerQ.includes('công nghệ') || unaccentedQ.includes('cong nghe') ||
       lowerQ.includes('thiết bị điện tử')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.ELECTRONICS;
+      detectedCatId = cats.ELECTRONICS;
       isRootCat = true;
     } else if (
       lowerQ.includes('máy tính bảng') || unaccentedQ.includes('may tinh bang') ||
       lowerQ.includes('tablet') || lowerQ.includes('ipad')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.TABLETS;
+      detectedCatId = cats.TABLETS;
     } else if (
       lowerQ.includes('tai nghe') || unaccentedQ.includes('tai nghe') ||
       lowerQ.includes('airpod') || lowerQ.includes('airpods') ||
       lowerQ.includes('loa') || lowerQ.includes('homepod') ||
       lowerQ.includes('beats') || lowerQ.includes('sạc')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.MOBILE_ACCESSORIES;
+      detectedCatId = cats.MOBILE_ACCESSORIES;
     } else if (
       lowerQ.includes('đồng hồ thông minh') || unaccentedQ.includes('dong ho thong minh') ||
       lowerQ.includes('smartwatch') || lowerQ.includes('apple watch')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.MOBILE_ACCESSORIES;
+      detectedCatId = cats.MOBILE_ACCESSORIES;
       searchKeyword = 'Apple Watch';
     } else if (
       lowerQ.includes('điện thoại') || unaccentedQ.includes('dien thoai') ||
       lowerQ.includes('smartphone') || /\b(dt|đt)\b/i.test(lowerQ)
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.SMARTPHONES;
+      detectedCatId = cats.SMARTPHONES;
     } else if (
       lowerQ.includes('laptop') || unaccentedQ.includes('loptop') ||
       lowerQ.includes('may tinh') || lowerQ.includes('macbook')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.LAPTOPS;
+      detectedCatId = cats.LAPTOPS;
     } else if (
       lowerQ.includes('đồng hồ') || unaccentedQ.includes('dong ho') || lowerQ.includes('watch')
     ) {
-      detectedCatId = SYSTEM_CATEGORIES.MENS_WATCHES;
+      detectedCatId = cats.MENS_WATCHES;
     }
 
     if (detectedCatId) {
@@ -493,11 +563,11 @@ export class CatalogTool {
       try {
         const [phonesRes, laptopsRes] = await Promise.all([
           axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/products`, {
-            params: { category_id: SYSTEM_CATEGORIES.SMARTPHONES, limit: 3 },
+            params: { category_id: cats.SMARTPHONES, limit: 3 },
             timeout: 2000,
           }),
           axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/products`, {
-            params: { category_id: SYSTEM_CATEGORIES.LAPTOPS, limit: 3 },
+            params: { category_id: cats.LAPTOPS, limit: 3 },
             timeout: 2000,
           }),
         ]);
@@ -519,7 +589,7 @@ export class CatalogTool {
 
         const allItems: any[] = response.data?.data?.items || response.data?.data?.products || [];
 
-        if (targetCategoryId === SYSTEM_CATEGORIES.ELECTRONICS) {
+        if (targetCategoryId === cats.ELECTRONICS) {
           const highTechScore = (name: string) => {
             if (name.includes('Watch')) return 1;
             if (name.includes('AirPods')) return 2;
@@ -575,12 +645,13 @@ export class CatalogTool {
       else if (targetCategoryId) searchKeyword = ''; // Đã phân loại được category thì không ép chuỗi dài để tránh 0 kết quả
 
       try {
+        const fetchLimit = min_price !== undefined || max_price !== undefined ? Math.max(limit * 2, 60) : limit * 2;
         const response = await axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/products`, {
           params: {
             search: searchKeyword || undefined,
             category_id: targetCategoryId,
             sort: targetSort,
-            limit: limit * 2,
+            limit: fetchLimit,
           },
           timeout: 2000,
         });
@@ -794,39 +865,187 @@ export class CatalogTool {
     };
   }
 
+  private formatSpecValue(key: string, val: any): string {
+    if (val === null || val === undefined || val === '') return '—';
+    if (key === 'display' && typeof val === 'object') {
+      const parts = [
+        val.size_inch ? `${val.size_inch}"` : '',
+        val.panel || '',
+        val.refresh_rate_hz ? `${val.refresh_rate_hz}Hz` : '',
+      ].filter(Boolean);
+      return parts.join(' ') || '—';
+    }
+    if (key === 'camera' && typeof val === 'object') {
+      const parts = [
+        val.main_mp ? `Chính ${val.main_mp}MP` : '',
+        val.selfie_mp ? `Trước ${val.selfie_mp}MP` : '',
+      ].filter(Boolean);
+      return parts.join(' / ') || '—';
+    }
+    if (key === 'ram_gb' || key === 'storage_gb') return `${val} GB`;
+    if (key === 'battery_mah') return `${val} mAh`;
+    if (Array.isArray(val)) return val.map((v) => String(v)).join(', ');
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  }
+
+  private async findProductForComparison(nameOrId: string): Promise<any | null> {
+    const cleaned = (nameOrId || '').trim();
+    if (!cleaned) return null;
+
+    // 1. Thử tìm theo UUID hoặc slug nếu hợp lệ
+    if (/^[0-9a-f-]{36}$/i.test(cleaned)) {
+      try {
+        const res = await axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/products/${cleaned}`, { timeout: 2000 });
+        const item = res.data?.data || res.data;
+        if (item?.id) return item;
+      } catch {}
+    }
+
+    // 2. Tìm kiếm theo tên đầy đủ trên catalog-service
+    const searchCandidates = [cleaned];
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    if (words.length > 4) {
+      searchCandidates.push(words.slice(0, 4).join(' '));
+      searchCandidates.push(words.slice(0, 2).join(' '));
+    }
+
+    for (const q of searchCandidates) {
+      try {
+        const res = await axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/products`, {
+          params: { search: q, limit: 3 },
+          timeout: 2000,
+        });
+        const items: any[] = res.data?.data?.items || res.data?.data?.products || (Array.isArray(res.data?.data) ? res.data.data : []);
+        if (items.length > 0) {
+          const exact = items.find((p) => p.name.toLowerCase() === cleaned.toLowerCase());
+          return exact || items[0];
+        }
+      } catch {}
+    }
+
+    // 3. Fallback SAMPLE_PRODUCTS nếu catalog-service offline
+    const lower = cleaned.toLowerCase();
+    return (
+      SAMPLE_PRODUCTS.find(
+        (p) => p.name.toLowerCase().includes(lower) || lower.includes(p.name.toLowerCase()) || p.id === cleaned
+      ) || null
+    );
+  }
+
   /**
-   * Tool 3: compare_products — So sánh 2-4 sản phẩm
+   * Tool 3: compare_products — So sánh 2-4 sản phẩm từ dữ liệu thực tế trên catalog-service
    */
   async compareProducts(params: { products: string[] }): Promise<ToolExecutionResult> {
-    const productNames = params.products || [];
-    console.log(`[CatalogTool] So sánh các sản phẩm:`, productNames);
+    const rawNames = (params.products || []).map((s) => String(s).trim()).filter(Boolean);
+    const targetNames = rawNames.length >= 2 ? rawNames.slice(0, 4) : ['iPhone 15 Pro Max', 'Samsung Galaxy S24 Ultra'];
+    console.log(`[CatalogTool] So sánh các sản phẩm:`, targetNames);
+
+    const foundProducts = await Promise.all(targetNames.map((n) => this.findProductForComparison(n)));
+
+    const resolvedList = targetNames.map((name, idx) => {
+      const prod = foundProducts[idx];
+      const primaryVariant = prod?.variants?.[0] || null;
+      const price = prod ? Number(primaryVariant?.price || prod.price || 0) : null;
+      const stock = primaryVariant?.stock_quantity ?? null;
+      return {
+        displayName: prod?.name || name,
+        product: prod,
+        price,
+        stock,
+        categoryName: prod?.category?.name || null,
+        specs: (prod?.specs && typeof prod.specs === 'object' ? prod.specs : {}) as Record<string, any>,
+      };
+    });
+
+    const attributes: ComparisonAttribute[] = [
+      {
+        name: 'Giá bán',
+        values: resolvedList.map((item) => (item.price !== null ? `${item.price.toLocaleString('vi-VN')}đ` : 'Không tìm thấy trên sàn')),
+      },
+      {
+        name: 'Danh mục',
+        values: resolvedList.map((item) => item.categoryName || '—'),
+      },
+      {
+        name: 'Tình trạng kho',
+        values: resolvedList.map((item) =>
+          item.stock === null ? '—' : item.stock > 0 ? `Còn hàng (${item.stock})` : 'Hết hàng'
+        ),
+      },
+    ];
+
+    const SPEC_LABELS: Record<string, string> = {
+      brand: 'Thương hiệu',
+      os: 'Hệ điều hành',
+      chip: 'Vi xử lý (Chip)',
+      display: 'Màn hình',
+      ram_gb: 'RAM',
+      storage_gb: 'Bộ nhớ trong',
+      camera: 'Camera',
+      battery_mah: 'Dung lượng Pin',
+      connectivity: 'Kết nối',
+      concentration: 'Nồng độ',
+      longevity: 'Độ lưu hương',
+      scent_family: 'Nhóm hương',
+      top_notes: 'Hương đầu',
+      middle_notes: 'Hương giữa',
+      base_notes: 'Hương cuối',
+    };
+
+    Object.entries(SPEC_LABELS).forEach(([specKey, label]) => {
+      const hasAnyValue = resolvedList.some(
+        (item) => item.specs[specKey] !== null && item.specs[specKey] !== undefined && item.specs[specKey] !== ''
+      );
+      if (hasAnyValue) {
+        attributes.push({
+          name: label,
+          values: resolvedList.map((item) => this.formatSpecValue(specKey, item.specs[specKey])),
+        });
+      }
+    });
+
+    const pricedItems = resolvedList.filter((i) => i.price !== null) as Array<typeof resolvedList[0] & { price: number }>;
+    const lowestPrice = pricedItems.length > 0 ? Math.min(...pricedItems.map((i) => i.price)) : null;
+
+    const highlights: ProductProsCons[] = resolvedList.map((item) => {
+      const pros: string[] = [];
+      const cons: string[] = [];
+
+      if (!item.product) {
+        cons.push('Không tìm thấy thông tin sản phẩm này trong hệ thống V-Shop');
+      } else {
+        if (item.categoryName) pros.push(`Thuộc ngành hàng: ${item.categoryName}`);
+        if (item.specs.brand) pros.push(`Thương hiệu chính hãng: ${item.specs.brand}`);
+        if (lowestPrice !== null && item.price === lowestPrice && pricedItems.length > 1) {
+          pros.push(`Giá tiết kiệm hơn (${item.price!.toLocaleString('vi-VN')}đ)`);
+        }
+        if (item.specs.ram_gb) pros.push(`RAM ${item.specs.ram_gb} GB, bộ nhớ ${item.specs.storage_gb || '—'} GB`);
+        if (item.specs.battery_mah) pros.push(`Pin ${item.specs.battery_mah} mAh`);
+        if (item.stock !== null && item.stock <= 0) cons.push('Hiện đang tạm hết hàng');
+      }
+
+      if (pros.length === 0) pros.push('Sản phẩm đang được phân phối trên V-Shop');
+      return { product: item.displayName, pros, cons };
+    });
+
+    const uniqueCategories = Array.from(new Set(resolvedList.map((i) => i.categoryName).filter(Boolean)));
+    let recommendation = '';
+    if (uniqueCategories.length > 1) {
+      recommendation = `Lưu ý: Các sản phẩm bạn chọn thuộc **${uniqueCategories.length} ngành hàng khác nhau** (${uniqueCategories.join(' và ')}), nên công năng sử dụng hoàn toàn khác biệt. Hãy chọn sản phẩm đúng với nhu cầu thực tế của bạn nhé!`;
+    } else if (pricedItems.length >= 2) {
+      const sortedByPrice = [...pricedItems].sort((a, b) => a.price - b.price);
+      recommendation = `Nếu ưu tiên tối ưu ngân sách, **${sortedByPrice[0].displayName}** có giá dễ tiếp cận hơn (**${sortedByPrice[0].price.toLocaleString('vi-VN')}đ**). Bạn có thể đối chiếu thêm các thông số chi tiết ở bảng trên để chọn mẫu phù hợp nhất!`;
+    } else {
+      recommendation = `Bạn có thể xem bảng thông số chi tiết ở trên hoặc bấm vào từng sản phẩm để kiểm tra thêm đánh giá trước khi đặt mua nhé!`;
+    }
 
     const metadata: ComparisonTableMetadata = {
       type: 'comparison_table',
-      products: productNames.length >= 2 ? productNames.slice(0, 4) : ['iPhone 15 Pro Max', 'Samsung Galaxy S24 Ultra'],
-      attributes: [
-        { name: 'Giá bán tham khảo', values: ['28.990.000đ', '27.990.000đ'] },
-        { name: 'Màn hình', values: ['6.7" OLED Super Retina XDR 120Hz', '6.8" Dynamic AMOLED 2X 120Hz'] },
-        { name: 'Vi xử lý (Chip)', values: ['Apple A17 Pro (3nm)', 'Snapdragon 8 Gen 3 for Galaxy'] },
-        { name: 'Bộ nhớ RAM / ROM', values: ['8GB / 256GB', '12GB / 256GB'] },
-        { name: 'Camera chính', values: ['48MP + 12MP + 12MP (Zoom 5x)', '200MP + 50MP + 12MP + 10MP (Zoom 5x)'] },
-        { name: 'Dung lượng Pin', values: ['4422 mAh (Sạc 27W)', '5000 mAh (Sạc nhanh 45W)'] },
-        { name: 'Chất liệu khung viền', values: ['Titanium chuẩn hàng không', 'Titanium siêu bền'] },
-      ],
-      highlights: [
-        {
-          product: 'iPhone 15 Pro Max',
-          pros: ['Khung titan siêu nhẹ & sang trọng', 'Chip A17 Pro hiệu năng đơn nhân số 1', 'Quay phim ProRes Log chuẩn điện ảnh', 'Hệ sinh thái iOS mượt mà'],
-          cons: ['Công suất sạc giới hạn ở 27W', 'Giá bán cao hơn thị trường chung'],
-        },
-        {
-          product: 'Samsung Galaxy S24 Ultra',
-          pros: ['Camera 200MP zoom quang 5x và zoom kỹ thuật số 100x', 'Tích hợp sẵn bút S-Pen thông minh', 'Kính cường lực Gorilla Armor chống chói đỉnh cao', 'Pin 5000mAh hỗ trợ sạc 45W'],
-          cons: ['Thiết kế góc cạnh vuông vức kén người dùng tay nhỏ'],
-        },
-      ],
-      recommendation:
-        'Nếu bạn cần camera zoom sắc nét, pin trâu và có bút S-Pen hỗ trợ công việc thì **Samsung Galaxy S24 Ultra** là lựa chọn tuyệt vời. Còn nếu bạn chuộng hệ sinh thái Apple, quay video chất lượng đỉnh cao và giữ giá tốt thì **iPhone 15 Pro Max** sẽ tối ưu nhất.',
+      products: resolvedList.map((i) => i.displayName),
+      attributes,
+      highlights,
+      recommendation,
     };
 
     let summaryText = `Dưới đây là bảng so sánh chi tiết giữa **${metadata.products.join('** và **')}**:\n\n`;

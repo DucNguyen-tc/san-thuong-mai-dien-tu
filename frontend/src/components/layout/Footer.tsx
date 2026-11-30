@@ -14,7 +14,7 @@ const supportLinks = [
   { label: 'Gửi yêu cầu hỗ trợ / Khiếu nại', href: '/support/new-ticket' },
   { label: 'Hướng dẫn mua hàng', href: '/guide' },
   { label: 'Trả hàng & Hoàn tiền', href: '/returns' },
-  { label: 'Liên hệ', href: '/contact' },
+  { label: 'Điều khoản dịch vụ', href: '/terms' },
 ];
 
 export default function Footer() {

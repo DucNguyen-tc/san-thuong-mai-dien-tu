@@ -17,6 +17,7 @@ import { rabbitMQService } from "../rabbitmq/rabbitmq.service";
 import { TicketAnalyzerPipeline } from "./ticket-analyzer.pipeline";
 import { RagClient } from "./rag.client";
 import { DraftService } from "./draft.service";
+import { OrderClient } from "./order.client";
 
 export class TicketService {
   /**
@@ -174,14 +175,16 @@ export class TicketService {
    * Lấy chi tiết ticket theo ID (kèm messages và responses đã được duyệt)
    */
   static async getTicketById(ticketId: string, customerId: string, userRole: string) {
+    const isCustomer = userRole === "CUSTOMER";
     const ticket = await prisma.ticket.findUnique({
       where: { id: ticketId },
       include: {
         messages: {
+          where: isCustomer ? { sender_type: { not: SenderType.SYSTEM } } : undefined,
           orderBy: { created_at: "asc" }
         },
         responses: {
-          where: userRole === "CUSTOMER" ? { review_status: "APPROVED" } : undefined,
+          where: isCustomer ? { review_status: "APPROVED" } : undefined,
           orderBy: { created_at: "asc" }
         }
       }
@@ -192,8 +195,18 @@ export class TicketService {
     }
 
     // Nếu là Customer thì chỉ được xem ticket của chính mình
-    if (userRole === "CUSTOMER" && ticket.customer_id !== customerId) {
+    if (isCustomer && ticket.customer_id !== customerId) {
       throw new Error("Bạn không có quyền truy cập ticket này");
+    }
+
+    // Lọc phụ trợ cho Customer để đảm bảo tuyệt đối không lọt các ghi chú AI/Hệ thống nội bộ
+    if (isCustomer && ticket.messages) {
+      ticket.messages = ticket.messages.filter(
+        (m) =>
+          m.sender_type !== SenderType.SYSTEM &&
+          !m.content.startsWith("[AI") &&
+          !m.content.startsWith("[RAG")
+      );
     }
 
     return ticket;
@@ -292,7 +305,10 @@ export class TicketService {
     const contentToAnalyze = firstMessage || ticket.subject;
 
     const ragQuery = `${ticket.ai_summary || ticket.subject}`.trim();
-    const ragChunks = await RagClient.queryPolicies(ragQuery, 3, 0.65);
+    const [ragChunks, orderContext] = await Promise.all([
+      RagClient.queryPolicies(ragQuery, 3, 0.65),
+      OrderClient.getOrderById(ticket.related_order_id)
+    ]);
 
     const draftResult = await DraftService.generateDraft({
       customerName: ticket.customer_name || "Khách hàng",
@@ -303,7 +319,8 @@ export class TicketService {
       sentimentScore: ticket.sentiment_score || 50,
       summary: ticket.ai_summary || ticket.subject,
       keyIssues: [],
-      ragChunks
+      ragChunks,
+      orderContext
     });
 
     const newDraft = await prisma.ticketResponse.create({
@@ -322,7 +339,7 @@ export class TicketService {
 
   /**
    * Lấy danh sách ticket cho nhân viên CSKH / Admin
-   * Sắp xếp theo ưu tiên P1 -> P4, rồi đến FIFO (cũ nhất trước)
+   * Mặc định: Chưa phản hồi (Ưu tiên P1 -> P4, Chờ duyệt trước, gửi sớm nhất trước), sau đó đến Đã phản hồi
    */
   static async getAdminTickets(query: AdminListTicketsQuery) {
     const { page, limit, status, priority, sentiment, category, search } = query;
@@ -345,27 +362,69 @@ export class TicketService {
         : {})
     };
 
-    const [total, items] = await Promise.all([
-      prisma.ticket.count({ where: whereClause }),
-      prisma.ticket.findMany({
-        where: whereClause,
-        skip,
-        take: limit,
-        orderBy: [
-          { priority: "asc" }, // P1, P2, P3, P4
-          { created_at: "asc" } // FIFO
-        ],
-        include: {
-          responses: {
-            orderBy: { created_at: "desc" },
-            take: 1
-          },
-          _count: {
-            select: { messages: true }
-          }
-        }
-      })
-    ]);
+    const allMeta = await prisma.ticket.findMany({
+      where: whereClause,
+      select: {
+        id: true,
+        status: true,
+        priority: true,
+        created_at: true
+      }
+    });
+
+    const total = allMeta.length;
+    const priorityRank: Record<TicketPriority, number> = {
+      P1: 1,
+      P2: 2,
+      P3: 3,
+      P4: 4
+    };
+    const isCompletedStatus = (s: TicketStatus) =>
+      s === TicketStatus.RESPONDED || s === TicketStatus.RESOLVED || s === TicketStatus.CLOSED;
+    const statusSubRank: Record<TicketStatus, number> = {
+      PENDING_REVIEW: 0,
+      REOPENED: 1,
+      OPEN: 2,
+      ANALYZING: 3,
+      RESPONDED: 4,
+      RESOLVED: 5,
+      CLOSED: 6
+    };
+
+    allMeta.sort((a, b) => {
+      const aDone = isCompletedStatus(a.status) ? 1 : 0;
+      const bDone = isCompletedStatus(b.status) ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+
+      const pDiff = (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9);
+      if (pDiff !== 0) return pDiff;
+
+      const sDiff = (statusSubRank[a.status] ?? 9) - (statusSubRank[b.status] ?? 9);
+      if (sDiff !== 0) return sDiff;
+
+      return a.created_at.getTime() - b.created_at.getTime();
+    });
+
+    const pageIds = allMeta.slice(skip, skip + limit).map((t) => t.id);
+
+    const unsortedItems =
+      pageIds.length > 0
+        ? await prisma.ticket.findMany({
+            where: { id: { in: pageIds } },
+            include: {
+              responses: {
+                orderBy: { created_at: "desc" },
+                take: 1
+              },
+              _count: {
+                select: { messages: true }
+              }
+            }
+          })
+        : [];
+
+    const itemById = new Map(unsortedItems.map((item) => [item.id, item]));
+    const items = pageIds.map((id) => itemById.get(id)).filter((item): item is NonNullable<typeof item> => Boolean(item));
 
     return {
       items,
@@ -447,7 +506,10 @@ export class TicketService {
     }
 
     const ragQuery = `${ticket.ai_summary || ticket.subject} ${input.revision_instruction}`.trim();
-    const ragChunks = await RagClient.queryPolicies(ragQuery, 3, 0.65);
+    const [ragChunks, orderContext] = await Promise.all([
+      RagClient.queryPolicies(ragQuery, 3, 0.65),
+      OrderClient.getOrderById(ticket.related_order_id)
+    ]);
 
     const draftResult = await DraftService.generateDraft({
       customerName: ticket.customer_name || "Khách hàng",
@@ -459,6 +521,7 @@ export class TicketService {
       summary: ticket.ai_summary || ticket.subject,
       keyIssues: [],
       ragChunks,
+      orderContext,
       revisionInstruction: input.revision_instruction
     });
 

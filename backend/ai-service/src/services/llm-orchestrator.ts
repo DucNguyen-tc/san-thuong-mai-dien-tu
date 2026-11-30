@@ -433,8 +433,21 @@ ${
     const hasOrChoice = lower.includes('hay') && (lower.includes('nên mua') || lower.includes('chọn') || lower.includes('tốt hơn'));
 
     if (hasCompareWord || hasOrChoice) {
+      const stripped = message
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+        .replace(/^(?:hãy\s+|giúp\s+(?:tôi|mình|em)\s+)?(?:so\s+sánh|kiểm\s+tra\s+khác\s+nhau|nên\s+mua|chọn)\s*(?:giữa\s+)?/i, '')
+        .replace(/\s*(?:cái\s+nào\s+tốt\s+hơn|nên\s+mua\s+cái\s+nào|khác\s+nhau\s+(?:gì|như\s+thế\s+nào)|nhé|nha|ạ|\?)+$/i, '')
+        .trim();
+
+      const parts = stripped
+        .split(/\s+(?:và|với|vs\.?|hay)\s+|,/i)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2);
+
       let products: string[] = [];
-      if (lower.includes('iphone') && lower.includes('samsung')) {
+      if (parts.length >= 2) {
+        products = parts.slice(0, 4);
+      } else if (lower.includes('iphone') && lower.includes('samsung')) {
         products = ['iPhone 15 Pro Max', 'Samsung Galaxy S24 Ultra'];
       } else if (lower.includes('macbook') && (lower.includes('dell') || lower.includes('thinkpad') || lower.includes('asus'))) {
         products = ['MacBook Air M3', 'Dell XPS 13'];
@@ -854,7 +867,7 @@ ${
     // Ngay lập tức gọi escalate_to_ticket tạo Ticket P1 trong support-service, phản hồi thấu cảm tức thì
     if (this.isEscalationOrAngry(lastMessage)) {
       console.log(`[LlmOrchestrator] Phát hiện cảm xúc bức xúc / khiếu nại / yêu cầu CSKH: "${lastMessage}" -> Tự động chuyển tiếp Ticket P1`);
-      const toolResult = await this.executeTool(
+      const urgentToolResult = await this.executeTool(
         'escalate_to_ticket',
         {
           reason: lastMessage,
@@ -863,18 +876,48 @@ ${
         customerId,
         contextInfo
       );
-      toolCallsRecord.push({ name: 'escalate_to_ticket', args: { reason: lastMessage }, result: toolResult });
+      toolCallsRecord.push({ name: 'escalate_to_ticket', args: { reason: lastMessage }, result: urgentToolResult });
 
-      if (onChunk && toolResult.text) {
-        const words = toolResult.text.split(' ');
+      if (onChunk && urgentToolResult.text) {
+        const words = urgentToolResult.text.split(' ');
         for (const w of words) {
           onChunk(w + ' ');
           await new Promise((r) => setTimeout(r, 20));
         }
       }
       return {
-        fullText: toolResult.text,
+        fullText: urgentToolResult.text,
         metadata: null,
+        toolCalls: toolCallsRecord,
+      };
+    }
+
+    // 0.5. Nhận diện ý định gọi công cụ trước (Catalog, Cart, Order, Compare, Ticket)
+    const { toolName, args } = this.detectIntent(lastMessage);
+    let toolResult: ToolExecutionResult | null = null;
+    if (toolName) {
+      try {
+        toolResult = await this.executeTool(toolName, args, customerId, contextInfo);
+        toolCallsRecord.push({ name: toolName, args, result: toolResult });
+        if (toolResult.metadata) {
+          executedMetadata = toolResult.metadata;
+          onMetadata?.(toolResult.metadata);
+        }
+      } catch (toolErr: any) {
+        console.warn(`[LLM Orchestrator] Tool execution error for ${toolName}:`, toolErr.message);
+      }
+    }
+
+    // Nếu detectIntent đã thực thi tool và có kết quả chuẩn chỉnh, trả về trực tiếp để tránh LLM gọi lặp/nhầm tool khác ghi đè metadata
+    if (toolResult && toolResult.text) {
+      const words = toolResult.text.split(' ');
+      for (const word of words) {
+        onChunk(word + ' ');
+        await new Promise((r) => setTimeout(r, 15));
+      }
+      return {
+        fullText: toolResult.text,
+        metadata: executedMetadata,
         toolCalls: toolCallsRecord,
       };
     }
@@ -1023,6 +1066,20 @@ ${
       } catch (err: any) {
         console.warn('[LLM Orchestrator] OpenAI streaming failed or timed out:', err.message);
       }
+    }
+
+    // Nếu toolResult đã có kết quả nhưng LLM bên ngoài bị lỗi hoặc không có key -> stream trực tiếp toolResult.text
+    if (toolResult && toolResult.text) {
+      const words = toolResult.text.split(' ');
+      for (const word of words) {
+        onChunk(word + ' ');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return {
+        fullText: toolResult.text,
+        metadata: executedMetadata,
+        toolCalls: toolCallsRecord,
+      };
     }
 
     // 3. Fallback Smart Tool Execution & Streaming (khi chạy offline / dev không có API key)

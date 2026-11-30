@@ -175,7 +175,7 @@ export const NewTicket: React.FC = () => {
                 <option value="">-- Không chọn đơn hàng --</option>
                 {orders.map((order) => (
                   <option key={order.id} value={order.id}>
-                    {formatOrderOption(order)}
+                    Đơn #{order.order_number || order.id}
                   </option>
                 ))}
               </select>
