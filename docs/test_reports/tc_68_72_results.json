@@ -1,0 +1,42 @@
+[
+  {
+    "stt": 68,
+    "id": "TC-AI-001",
+    "name": "Hiển thị mượt SSE Streaming và render đúng Metadata Cards",
+    "status": "Passed",
+    "screenshot": "TC-AI-001_SSE_Metadata_Cards.png",
+    "details": "Chatbot stream phản hồi SSE thành công theo thời gian thực; Metadata thẻ sản phẩm (Product Cards) hiển thị đầy đủ hình ảnh, giá bán, nút Thêm giỏ và Xem chi tiết."
+  },
+  {
+    "stt": 69,
+    "id": "TC-AI-002",
+    "name": "Tải lại lịch sử khi F5 & giới hạn tối đa 10 tin nhắn gần nhất vào LLM",
+    "status": "Passed",
+    "screenshot": "TC-AI-002_History_Context_Window.png",
+    "details": "Khi người dùng tải lại trang (F5), toàn bộ lịch sử tin nhắn trong phiên chat được khôi phục nguyên vẹn trên UI. Tại controller chat.controller.ts, tham số take: 10 đảm bảo chỉ đưa tối đa 10 tin nhắn gần nhất vào ngữ cảnh LLM."
+  },
+  {
+    "stt": 70,
+    "id": "TC-AI-003",
+    "name": "Dùng session_token của User A khi đang đăng nhập tài khoản User B",
+    "status": "Passed",
+    "screenshot": "TC-AI-003_Session_Ownership_Isolated.png",
+    "details": "Backend phát hiện session_token (session-user-a-test-1796053248394) đã thuộc về User A, khi User B sử dụng hệ thống tự động sinh token mới (4048b69a-5cf5-4c49-8fb6-daedcb033943), bảo vệ 100% dữ liệu riêng tư."
+  },
+  {
+    "stt": 71,
+    "id": "TC-AI-004",
+    "name": "Gửi spam vượt quá 30 request/phút vào Chatbot",
+    "status": "Passed",
+    "screenshot": "TC-AI-004_Rate_Limiter_429.png",
+    "details": "Hệ thống chặn thành công các request spam vượt quá ngưỡng 30 req/phút, trả về mã lỗi chuẩn HTTP 429 Too Many Requests kèm Retry-After: 60s."
+  },
+  {
+    "stt": 72,
+    "id": "TC-AI-005",
+    "name": "Xử lý Fallback khi Gemini/OpenAI timeout (15s), sai API Key hoặc ai_db ngắt",
+    "status": "Passed",
+    "screenshot": "TC-AI-005_Resilience_Fallback_15s.png",
+    "details": "Hệ thống bảo vệ với cơ chế Timeout 15s (withTimeout) và tự động kích hoạt fallbackStreamWithTools kết hợp kho tri thức dự phòng STATIC_POLICIES, phản hồi đầy đủ điều khoản bảo hành 12-24 tháng mà tuyệt đối không bị sập hay trả lỗi 500."
+  }
+]
