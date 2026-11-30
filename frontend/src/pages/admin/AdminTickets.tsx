@@ -509,7 +509,7 @@ export const AdminTickets: React.FC = () => {
         <div className="flex items-center justify-between text-xs text-gray-500 pt-1 border-t border-gray-100">
           <div className="flex items-center gap-2">
             <ArrowUpDown className="w-3.5 h-3.5 text-blue-600" />
-            <span>Sắp xếp mặc định: <strong>Ưu tiên P1 → P4</strong>, sau đó đến <strong>Ticket cũ lên trước (FIFO)</strong></span>
+            <span>Sắp xếp mặc định: <strong>Chưa phản hồi (Ưu tiên P1 → P4, Chờ duyệt &amp; gửi sớm nhất trước)</strong>, sau đó đến <strong>Đã phản hồi</strong></span>
           </div>
 
           {(search ||

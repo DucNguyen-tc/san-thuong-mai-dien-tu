@@ -199,6 +199,9 @@ export class OrderTool {
       });
 
       summary += `\n💰 **Tổng cộng:** **${Number(ord.total_amount || 0).toLocaleString('vi-VN')}đ**\n`;
+      if (ord.status === 'COMPLETED' || ord.status === 'DELIVERED') {
+        summary += `\n💡 *Lưu ý: Hệ thống ghi nhận đơn hàng đã giao thành công. Nếu bạn vẫn chưa nhận được hàng, hãy kiểm tra người thân/bảo vệ nhận hộ hoặc nhắn **"tôi muốn khiếu nại đơn hàng #${ord.id}"** để mình chuyển CSKH đối soát vận đơn ngay nhé!*`;
+      }
 
       return {
         success: true,

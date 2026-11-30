@@ -9,6 +9,7 @@ import {
 import { SentimentService } from "./sentiment.service";
 import { RagClient } from "./rag.client";
 import { DraftService } from "./draft.service";
+import { OrderClient } from "./order.client";
 
 export class TicketAnalyzerPipeline {
   /**
@@ -111,6 +112,9 @@ export class TicketAnalyzerPipeline {
         ragChunks = [];
       }
 
+      // 5.5. Tra cứu trạng thái đơn hàng đính kèm từ order-service (nếu có related_order_id)
+      const orderContext = await OrderClient.getOrderById(ticket.related_order_id);
+
       // 6. BƯỚC 3: Soạn thảo bản nháp email phản hồi (RAG Auto-Draft với Fallback)
       console.log(`[TicketAnalyzerPipeline] Đang gọi LLM soạn bản nháp email phản hồi...`);
       let draftResult: any;
@@ -124,7 +128,8 @@ export class TicketAnalyzerPipeline {
           sentimentScore: sentimentResult.sentiment_score,
           summary: sentimentResult.summary,
           keyIssues: sentimentResult.key_issues,
-          ragChunks
+          ragChunks,
+          orderContext
         });
       } catch (err: any) {
         console.warn(`[TicketAnalyzerPipeline] LLM Draft soạn thảo lỗi (${err.message}), kích hoạt Template Fallback...`);

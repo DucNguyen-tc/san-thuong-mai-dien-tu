@@ -145,12 +145,13 @@ export const streamChat = async (req: Request, res: Response) => {
     let capturedMetadata: ToolMetadataPayload | null = null;
 
     const customerEmail = (req.headers['x-user-email'] as string) || customer_email || null;
-    let customerName = customer_name || null;
-    if (!customerName && req.headers['x-user-name']) {
+    const rawCustomerName = (req.headers['x-user-name'] as string) || customer_name || null;
+    let customerName: string | null = null;
+    if (rawCustomerName) {
       try {
-        customerName = decodeURIComponent(req.headers['x-user-name'] as string);
+        customerName = decodeURIComponent(rawCustomerName);
       } catch {
-        customerName = req.headers['x-user-name'] as string;
+        customerName = rawCustomerName;
       }
     }
 

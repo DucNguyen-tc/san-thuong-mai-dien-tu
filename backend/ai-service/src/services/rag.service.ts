@@ -331,7 +331,7 @@ export class RagService {
       }
 
       if (filtered.length === 0) {
-        return this.fallbackKeywordSearch(query, topK);
+        return this.fallbackKeywordSearch(query, topK, threshold);
       }
       return filtered;
     } catch (err: any) {
@@ -339,21 +339,21 @@ export class RagService {
         return staticMatches.slice(0, topK);
       }
       // Fallback tìm kiếm theo từ khóa nếu DB chưa cài pgvector hoặc offline
-      return this.fallbackKeywordSearch(query, topK);
+      return this.fallbackKeywordSearch(query, topK, threshold);
     }
   }
 
   /**
    * Fallback tìm kiếm từ khóa khi pgvector chưa kích hoạt hoặc DB offline
    */
-  private async fallbackKeywordSearch(query: string, topK = 3): Promise<RagChunkResult[]> {
+  private async fallbackKeywordSearch(query: string, topK = 3, threshold = 0.45): Promise<RagChunkResult[]> {
     const unaccentedQ = removeVietnameseTones(query);
     const keywords = unaccentedQ
       .split(/\s+/)
       .filter((w) => w.length > 2);
 
     if (keywords.length === 0) {
-      return STATIC_POLICIES.slice(0, topK);
+      return threshold <= 0.5 ? STATIC_POLICIES.slice(0, topK) : [];
     }
 
     let chunks: any[] = [];
@@ -395,7 +395,7 @@ export class RagService {
           score: Math.round(calculatedScore * 100) / 100,
         };
       })
-      .filter((c) => c.score >= 0.45);
+      .filter((c) => c.score >= threshold);
 
     // Loại bỏ trùng lặp tiêu đề
     const unique = scored.filter((item, index, self) =>

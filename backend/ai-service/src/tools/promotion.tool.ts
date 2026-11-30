@@ -19,24 +19,48 @@ export class PromotionTool {
         timeout: 2000,
       });
 
-      const promotions = response.data?.data || response.data || [];
+      const rawPromotions = response.data?.data || response.data || [];
+      const now = Date.now();
+      const activePromotions = (Array.isArray(rawPromotions) ? rawPromotions : []).filter((p: any) => {
+        if (p.is_active === false) return false;
+        if (p.valid_from && new Date(p.valid_from).getTime() > now) return false;
+        if (p.valid_to && new Date(p.valid_to).getTime() <= now) return false;
+        if (p.usage_limit !== null && p.usage_limit !== undefined && Number(p.used_count || 0) >= Number(p.usage_limit)) {
+          return false;
+        }
+        return true;
+      });
 
-      if (!promotions || promotions.length === 0) {
+      if (activePromotions.length === 0) {
         return this.getFallbackPromotions();
       }
 
       let summary = `🎉 **CÁC CHƯƠNG TRÌNH KHUYẾN MÃI & MÃ GIẢM GIÁ ĐANG ÁP DỤNG:**\n\n`;
-      promotions.slice(0, 4).forEach((promo: any, idx: number) => {
+      activePromotions.slice(0, 5).forEach((promo: any, idx: number) => {
+        const rawValue = Number(promo.discount_value ?? promo.discount_percent ?? promo.discount_amount ?? 0);
+        const isPercent = promo.discount_type === 'PERCENT' || Boolean(promo.discount_percent);
+        const discountText = isPercent ? `${rawValue}%` : `${rawValue.toLocaleString('vi-VN')}đ`;
+
+        const minOrder = Number(promo.min_order_value || 0);
+        const conditionText = promo.description
+          ? promo.description
+          : minOrder > 0
+            ? `Đơn tối thiểu ${minOrder.toLocaleString('vi-VN')}đ`
+            : 'Áp dụng cho tất cả đơn hàng';
+        const validToText = promo.valid_to
+          ? ` (HSD: ${new Date(promo.valid_to).toLocaleDateString('vi-VN')})`
+          : '';
+
         summary += `${idx + 1}. **${promo.name || 'Mã ưu đãi'}** (Mã: \`${promo.code || 'SALE2026'}\`)\n`;
-        summary += `   - Giảm: **${promo.discount_percent ? `${promo.discount_percent}%` : `${Number(promo.discount_amount || 0).toLocaleString('vi-VN')}đ`}**\n`;
-        summary += `   - Điều kiện: ${promo.description || 'Áp dụng cho tất cả đơn hàng'}\n\n`;
+        summary += `   - Giảm: **${discountText}**\n`;
+        summary += `   - Điều kiện: ${conditionText}${validToText}\n\n`;
       });
       summary += `👉 Khi thanh toán, bạn chỉ cần nhập mã trên để được trừ trực tiếp vào đơn hàng nhé!`;
 
       return {
         success: true,
         text: summary,
-        data: promotions,
+        data: activePromotions,
       };
     } catch {
       return this.getFallbackPromotions();
