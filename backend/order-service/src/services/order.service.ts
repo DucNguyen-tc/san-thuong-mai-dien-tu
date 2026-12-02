@@ -291,6 +291,18 @@ export class OrderService {
     }
 
     const oldStatus = order.status;
+
+    const ALLOWED_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+      [OrderStatus.PENDING_PAYMENT]: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
+      [OrderStatus.CONFIRMED]: [OrderStatus.SHIPPING, OrderStatus.CANCELLED],
+      [OrderStatus.SHIPPING]: [OrderStatus.COMPLETED, OrderStatus.CANCELLED],
+      [OrderStatus.COMPLETED]: [],
+      [OrderStatus.CANCELLED]: [],
+    };
+
+    if (status !== oldStatus && !ALLOWED_TRANSITIONS[oldStatus]?.includes(status)) {
+      throw new BadRequestError(`Không thể chuyển trạng thái đơn hàng từ ${oldStatus} sang ${status}`);
+    }
     
     // Nếu trạng thái mới là CANCELLED và trạng thái cũ chưa phải CANCELLED -> Hoàn trả lại kho (Release)
     if (status === OrderStatus.CANCELLED && oldStatus !== OrderStatus.CANCELLED) {
@@ -323,6 +335,17 @@ export class OrderService {
     if (status === OrderStatus.SHIPPING && oldStatus !== OrderStatus.SHIPPING) {
       this.publishOrderNotification(updatedOrder, 'SHIPPING').catch(e => console.error(e));
     } else if (status === OrderStatus.COMPLETED && oldStatus !== OrderStatus.COMPLETED) {
+      if (updatedOrder.payment_method === 'CASH') {
+        try {
+          const paymentRes = await axios.get(`${PAYMENT_URL}/api/payments/order/${orderId}`);
+          const payment = paymentRes.data?.data;
+          if (payment?.id && payment.status === 'PENDING') {
+            await axios.put(`${PAYMENT_URL}/api/payments/${payment.id}/status`, { status: 'SUCCESS' });
+          }
+        } catch (err: any) {
+          console.error('Failed to update CASH payment status to SUCCESS:', err.message);
+        }
+      }
       this.publishOrderNotification(updatedOrder, 'DELIVERED').catch(e => console.error(e));
     } else if (status === OrderStatus.CANCELLED && oldStatus !== OrderStatus.CANCELLED) {
       this.publishOrderNotification(updatedOrder, 'CANCELLED').catch(e => console.error(e));

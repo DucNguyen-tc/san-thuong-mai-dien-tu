@@ -25,18 +25,28 @@ export class SearchService {
     const keyword = params.q?.trim();
     if (keyword) {
       mustClauses.push({
-        multi_match: {
-          query: keyword,
-          fields: [
-            "name^4",
-            "name.folded^2.5",
-            "category_name^1.5",
-            "description^1",
+        bool: {
+          must: [
+            {
+              multi_match: {
+                query: keyword,
+                fields: [
+                  "category_name^6",
+                  "name^4",
+                  "name.folded^2.5",
+                  "description^1",
+                ],
+                type: "best_fields",
+                fuzziness: "AUTO",
+                operator: "and",
+                prefix_length: 2,
+              },
+            },
           ],
-          type: "best_fields",
-          fuzziness: "AUTO",
-          operator: "or",
-          prefix_length: 2,
+          should: [
+            { match_phrase: { category_name: { query: keyword, boost: 10 } } },
+            { match_phrase: { name: { query: keyword, boost: 6 } } },
+          ],
         },
       });
     } else {

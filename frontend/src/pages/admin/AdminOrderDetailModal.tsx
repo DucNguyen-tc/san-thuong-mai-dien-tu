@@ -259,18 +259,37 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                 </label>
                 <select
                   value={selectedStatus}
+                  disabled={order.status === "COMPLETED" || order.status === "CANCELLED"}
                   onChange={(e) =>
                     setSelectedStatus(e.target.value as Order["status"])
                   }
-                  className="w-full bg-white border border-gray-300 text-gray-900 text-sm rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full bg-white border border-gray-300 text-gray-900 text-sm rounded-xl p-2.5 outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
                 >
-                  <option value="PENDING_PAYMENT">
-                    Chờ thanh toán (PENDING_PAYMENT)
-                  </option>
-                  <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
-                  <option value="SHIPPING">Đang giao hàng (SHIPPING)</option>
-                  <option value="COMPLETED">Hoàn thành (COMPLETED)</option>
-                  <option value="CANCELLED">Hủy đơn hàng (CANCELLED)</option>
+                  {(
+                    [
+                      { value: "PENDING_PAYMENT", label: "Chờ thanh toán (PENDING_PAYMENT)" },
+                      { value: "CONFIRMED", label: "Đã xác nhận (CONFIRMED)" },
+                      { value: "SHIPPING", label: "Đang giao hàng (SHIPPING)" },
+                      { value: "COMPLETED", label: "Hoàn thành (COMPLETED)" },
+                      { value: "CANCELLED", label: "Hủy đơn hàng (CANCELLED)" },
+                    ] as const
+                  )
+                    .filter((opt) => {
+                      if (opt.value === order.status) return true;
+                      const allowed: Record<Order["status"], Order["status"][]> = {
+                        PENDING_PAYMENT: ["CONFIRMED", "CANCELLED"],
+                        CONFIRMED: ["SHIPPING", "CANCELLED"],
+                        SHIPPING: ["COMPLETED", "CANCELLED"],
+                        COMPLETED: [],
+                        CANCELLED: [],
+                      };
+                      return allowed[order.status]?.includes(opt.value);
+                    })
+                    .map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                 </select>
               </div>
 
