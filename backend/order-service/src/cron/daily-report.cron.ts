@@ -34,6 +34,8 @@ function savePersistedCron(cronExpression: string): void {
 export class DailyReportCron {
   private static instance: DailyReportCron;
   private task: ScheduledTask | null = null;
+  private watchdogTimer: NodeJS.Timeout | null = null;
+  private lastTriggeredKey: string | null = null;
   private cronExpression: string;
 
   private constructor() {
@@ -77,6 +79,37 @@ export class DailyReportCron {
     );
 
     console.log(`[DailyReportCron] 📅 Đã lập lịch gửi báo cáo tự động qua Telegram với biểu thức: "${this.cronExpression}"`);
+
+    // Watchdog 15s: đảm bảo không bị node-cron bỏ qua (missed execution) khi Docker/CPU lag vài giây
+    if (!this.watchdogTimer) {
+      this.watchdogTimer = setInterval(() => {
+        this.checkAndRunWatchdog();
+      }, 15000);
+    }
+  }
+
+  private async checkAndRunWatchdog(): Promise<void> {
+    const parts = this.cronExpression.trim().split(/\s+/);
+    if (parts.length < 2) return;
+    const targetMin = Number(parts[0]);
+    const targetHour = Number(parts[1]);
+    if (Number.isNaN(targetMin) || Number.isNaN(targetHour)) return;
+
+    const nowVn = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+    const h = nowVn.getHours();
+    const m = nowVn.getMinutes();
+    if (h !== targetHour || m !== targetMin) return;
+
+    const key = `${nowVn.getFullYear()}-${nowVn.getMonth() + 1}-${nowVn.getDate()}_${h}:${m}`;
+    if (this.lastTriggeredKey === key) return;
+    this.lastTriggeredKey = key;
+
+    console.log(`[DailyReportCron] ⏰ Watchdog kích hoạt báo cáo lúc ${h}:${String(m).padStart(2, '0')} (Asia/Ho_Chi_Minh)...`);
+    try {
+      await reportService.sendDailyReport();
+    } catch (error: any) {
+      console.error('[DailyReportCron] Lỗi khi thực thi báo cáo tự động:', error.message);
+    }
   }
 
   /**
@@ -113,6 +146,10 @@ export class DailyReportCron {
       this.task.stop();
       this.task = null;
       console.log('[DailyReportCron] Đã dừng cron job báo cáo.');
+    }
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
     }
   }
 

@@ -1,0 +1,45 @@
+/**
+ * Gửi thông báo tức thì tới Telegram Admin khi có Ticket CSKH / Khiếu nại mới.
+ * Chạy non-blocking để không làm chậm hoặc lỗi luồng tạo Ticket.
+ */
+export async function notifyNewTicketTelegram(params: {
+  ticketNumber: string;
+  customerName: string;
+  customerEmail: string;
+  subject: string;
+  category?: string | null;
+  source: string;
+  priority?: string;
+}): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const chatId = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chatId) return;
+
+  const isEscalated = params.source === 'AI_ESCALATE';
+  const header = isEscalated
+    ? '🚨 <b>KHIẾU NẠI KHẨN TỪ TRỢ LÝ AI</b>'
+    : '📩 <b>TICKET CSKH / KHIẾU NẠI MỚI</b>';
+
+  const text = [
+    header,
+    `• <b>Mã Ticket:</b> <code>${params.ticketNumber}</code>`,
+    `• <b>Khách hàng:</b> ${params.customerName} (${params.customerEmail})`,
+    `• <b>Phân loại:</b> ${params.category || 'OTHER'}${params.priority ? ` | Ưu tiên: ${params.priority}` : ''}`,
+    `• <b>Tiêu đề:</b> ${params.subject}`,
+    `\n👉 Vui lòng vào trang Quản trị CSKH (<code>/admin/tickets</code>) để xử lý.`
+  ].join('\n');
+
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: 'HTML'
+      })
+    });
+  } catch (err) {
+    console.warn('[Telegram] Không gửi được thông báo Ticket mới:', err);
+  }
+}

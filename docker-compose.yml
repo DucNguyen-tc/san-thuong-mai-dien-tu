@@ -136,6 +136,7 @@ services:
     env_file:
       - ./backend/order-service/.env
     environment:
+      TZ: "Asia/Ho_Chi_Minh"
       DATABASE_URL: "postgresql://admin:1234567@postgres:5432/order_db?schema=public"
       CATALOG_SERVICE_URL: http://catalog-service:3002
       CART_SERVICE_URL: http://cart-service:3003
@@ -214,6 +215,8 @@ services:
       ORDER_SERVICE_URL: "http://order-service:3004"
       NOTIFICATION_SERVICE_URL: "http://notification-service:3006"
       IDENTITY_SERVICE_URL: "http://identity-service:3001"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-8827409410:AAF2K1to8H3jm29PxiRCXGjOz5IoIm9stRc}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-8404934277}"
     depends_on:
       - postgres
       - rabbitmq

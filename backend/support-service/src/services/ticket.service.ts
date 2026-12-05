@@ -1,5 +1,6 @@
 import { prisma } from "../config/prisma";
 import { generateTicketNumber } from "../utils/ticketNumber";
+import { notifyNewTicketTelegram } from "../utils/telegram.util";
 import {
   CreateTicketInput,
   AddMessageInput,
@@ -65,6 +66,16 @@ export class TicketService {
     // Tự động kích hoạt phân tích cảm xúc qua RabbitMQ (hỗ trợ fallback in-process)
     await rabbitMQService.publishTicketCreated(createdTicket.id);
 
+    // Gửi thông báo tức thì tới Telegram Admin (non-blocking)
+    void notifyNewTicketTelegram({
+      ticketNumber: createdTicket.ticket_number,
+      customerName: finalName,
+      customerEmail: finalEmail,
+      subject: createdTicket.subject,
+      category: createdTicket.category,
+      source: createdTicket.source
+    });
+
     return createdTicket;
   }
 
@@ -107,6 +118,17 @@ export class TicketService {
 
     // Kích hoạt phân tích cảm xúc qua RabbitMQ
     await rabbitMQService.publishTicketCreated(createdTicket.id);
+
+    // Gửi thông báo khẩn tới Telegram Admin (non-blocking)
+    void notifyNewTicketTelegram({
+      ticketNumber: createdTicket.ticket_number,
+      customerName: createdTicket.customer_name || "Khách hàng",
+      customerEmail: createdTicket.customer_email,
+      subject: createdTicket.subject,
+      category: createdTicket.category,
+      source: createdTicket.source,
+      priority: createdTicket.priority
+    });
 
     return {
       ticket_id: createdTicket.id,
