@@ -1,5 +1,6 @@
 import express from "express";
 import { TicketController } from "../controllers/ticket.controller";
+import { TicketService } from "../services/ticket.service";
 import { requireAuth, requireStaffOrAdmin } from "../middlewares/auth.middleware";
 import { validateBody, validateQuery } from "../middlewares/validate.middleware";
 import {
@@ -26,6 +27,23 @@ router.post(
   validateBody(escalateTicketSchema),
   TicketController.escalateTicket
 );
+
+// order-service (Telegram Bot) gọi để duyệt & gửi phản hồi AI cho khách
+router.post("/internal/tickets/:id/approve-and-send", async (req, res) => {
+  try {
+    const result = await TicketService.approveAndSend(
+      req.params.id,
+      "00000000-0000-0000-0000-000000000000",
+      req.body || {}
+    );
+    res.json({ success: true, data: result });
+  } catch (error: any) {
+    res.status(error?.statusCode || 400).json({
+      success: false,
+      message: error?.message || "Không thể gửi phản hồi ticket",
+    });
+  }
+});
 
 // ==========================================
 // PUBLIC & CLIENT API (Yêu cầu xác thực người dùng)

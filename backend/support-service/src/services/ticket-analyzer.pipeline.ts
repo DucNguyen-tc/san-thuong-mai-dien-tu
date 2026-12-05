@@ -10,6 +10,7 @@ import { SentimentService } from "./sentiment.service";
 import { RagClient } from "./rag.client";
 import { DraftService } from "./draft.service";
 import { OrderClient } from "./order.client";
+import { notifyTicketDraftTelegram } from "../utils/telegram.util";
 
 export class TicketAnalyzerPipeline {
   /**
@@ -184,6 +185,15 @@ export class TicketAnalyzerPipeline {
       console.log(
         `[TicketAnalyzerPipeline] Hoàn tất trọn vẹn pipeline cho ticket ${ticketId}. Trạng thái: PENDING_REVIEW (Kết quả phân tích đã lưu vào ticket & ticket_responses).`
       );
+
+      notifyTicketDraftTelegram({
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticket_number,
+        customerName: ticket.customer_name || ticket.customer_email,
+        draft: draftResult.draft,
+        confidence: draftResult.confidence,
+        tone: draftResult.tone,
+      }).catch(() => {});
     } catch (error: any) {
       console.error(
         `[TicketAnalyzerPipeline] Lỗi trong pipeline xử lý ticket ${ticketId}:`,
