@@ -31,11 +31,33 @@ const ProfileInfo: React.FC = () => {
   }, []);
 
   const handleSave = async () => {
-    setLoading(true);
     setSuccessMsg('');
     setErrorMsg('');
+
+    const trimmedName = formData.full_name.trim();
+    const trimmedPhone = formData.phone.trim();
+
+    if (!trimmedName) {
+      setErrorMsg('Họ và tên không được bỏ trống');
+      return;
+    }
+
+    if (trimmedName.length < 2) {
+      setErrorMsg('Họ và tên phải có ít nhất 2 ký tự');
+      return;
+    }
+
+    if (trimmedPhone && !/^\d{10}$/.test(trimmedPhone)) {
+      setErrorMsg('Số điện thoại phải là số và có đúng 10 chữ số');
+      return;
+    }
+
+    setLoading(true);
     try {
-      const res = await api.put('/users/profile', formData);
+      const res = await api.put('/users/profile', {
+        full_name: trimmedName,
+        phone: trimmedPhone,
+      });
       updateUser(res.data.data);
       setSuccessMsg('Cập nhật thông tin thành công');
       setEditing(false);

@@ -514,9 +514,11 @@ ${
       let minPrice: number | undefined;
       let maxPrice: number | undefined;
 
-      const underMatch = lower.match(/(dưới|<|nhỏ hơn)\s*(\d+)\s*(triệu|tr)/);
+      const underMatch = lower.match(/(dưới|<|nhỏ hơn)\s*(\d+)\s*(triệu|tr|nghìn|ngàn|k)/i);
       if (underMatch) {
-        maxPrice = parseInt(underMatch[2], 10) * 1_000_000;
+        const unit = underMatch[3].toLowerCase();
+        const multiplier = unit === 'triệu' || unit === 'tr' ? 1_000_000 : 1_000;
+        maxPrice = parseInt(underMatch[2], 10) * multiplier;
       }
 
       const aroundMatch = lower.match(/(tầm|khoảng|khoảng tầm)\s*(\d+)\s*(triệu|tr)/);
@@ -574,6 +576,7 @@ ${
           query: cleanQuery || (isPhone ? 'điện thoại' : lower),
           min_price: minPrice,
           max_price: maxPrice,
+          sort: lower.includes('rẻ') || unaccented.includes('gia re') ? 'price_asc' : undefined,
           limit: isElectronics || isHomeLiving || isFashion || isBeauty ? 8 : 6,
         },
       };

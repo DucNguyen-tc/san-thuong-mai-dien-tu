@@ -387,10 +387,11 @@ export class CatalogTool {
       detectedCatId = cats.HOME_LIVING;
       isRootCat = true;
     } else if (
-      lowerQ.includes('nội thất') || unaccentedQ.includes('noi that') ||
+      !/tủ\s*lạnh|tu\s*lanh/i.test(lowerQ) &&
+      (lowerQ.includes('nội thất') || unaccentedQ.includes('noi that') ||
       lowerQ.includes('bàn') || lowerQ.includes('ghế') ||
       lowerQ.includes('sofa') || lowerQ.includes('giường') ||
-      lowerQ.includes('tủ') || lowerQ.includes('bồn rửa')
+      lowerQ.includes('tủ') || lowerQ.includes('bồn rửa'))
     ) {
       detectedCatId = cats.FURNITURE;
     } else if (
@@ -427,8 +428,8 @@ export class CatalogTool {
       isRootCat = true;
     } else if (
       lowerQ.includes('mỹ phẩm') || unaccentedQ.includes('my pham') ||
-      lowerQ.includes('son') || lowerQ.includes('son môi') ||
-      lowerQ.includes('mascara') || lowerQ.includes('phấn') ||
+      /\bson\b/i.test(lowerQ) || lowerQ.includes('son môi') ||
+      lowerQ.includes('mascara') || /\bphấn\b/i.test(lowerQ) ||
       lowerQ.includes('trang điểm') || lowerQ.includes('makeup')
     ) {
       detectedCatId = cats.BEAUTY;
@@ -621,8 +622,13 @@ export class CatalogTool {
         targetSort = 'price_asc';
       }
 
-      // Trích xuất từ khóa thương hiệu phổ biến
-      if (unaccentedQ.includes('macbook')) searchKeyword = 'MacBook';
+      // Trích xuất từ khóa thương hiệu phổ biến (chỉ rút gọn khi không phải nhóm hàng điện máy/khác ngoài danh mục)
+      const isSpecificNonCatalogAppliance =
+        /(tủ\s*lạnh|tu\s*lanh|máy\s*giặt|may\s*giat|điều\s*hòa|dieu\s*hoa|máy\s*lạnh|may\s*lanh|tivi|\btv\b)/i.test(
+          lowerQ
+        );
+      if (isSpecificNonCatalogAppliance) searchKeyword = query;
+      else if (unaccentedQ.includes('macbook')) searchKeyword = 'MacBook';
       else if (unaccentedQ.includes('ipad')) searchKeyword = 'iPad';
       else if (unaccentedQ.includes('airpods')) searchKeyword = 'AirPods';
       else if (unaccentedQ.includes('beats')) searchKeyword = 'Beats';
@@ -645,7 +651,10 @@ export class CatalogTool {
       else if (targetCategoryId) searchKeyword = ''; // Đã phân loại được category thì không ép chuỗi dài để tránh 0 kết quả
 
       try {
-        const fetchLimit = min_price !== undefined || max_price !== undefined ? Math.max(limit * 2, 60) : limit * 2;
+        const fetchLimit =
+          min_price !== undefined || max_price !== undefined || targetSort === 'price_asc'
+            ? Math.max(limit * 2, 60)
+            : limit * 2;
         const response = await axios.get(`${env.CATALOG_SERVICE_URL}/api/catalog/products`, {
           params: {
             search: searchKeyword || undefined,
@@ -712,6 +721,13 @@ export class CatalogTool {
       rawProducts = rawProducts.filter((p) => {
         const price = Number(p.variants?.[0]?.price || p.price || 0);
         return price <= max_price;
+      });
+    }
+    if (targetSort === 'price_asc') {
+      rawProducts.sort((a, b) => {
+        const priceA = Number(a.variants?.[0]?.price || a.price || 0);
+        const priceB = Number(b.variants?.[0]?.price || b.price || 0);
+        return priceA - priceB;
       });
     }
 
@@ -1023,9 +1039,9 @@ export class CatalogTool {
         if (item.specs.ram_gb) pros.push(`RAM ${item.specs.ram_gb} GB, bộ nhớ ${item.specs.storage_gb || '—'} GB`);
         if (item.specs.battery_mah) pros.push(`Pin ${item.specs.battery_mah} mAh`);
         if (item.stock !== null && item.stock <= 0) cons.push('Hiện đang tạm hết hàng');
+        if (pros.length === 0) pros.push('Sản phẩm đang được phân phối trên V-Shop');
       }
 
-      if (pros.length === 0) pros.push('Sản phẩm đang được phân phối trên V-Shop');
       return { product: item.displayName, pros, cons };
     });
 

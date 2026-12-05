@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import api from '@/lib/axios';
 
 const registerSchema = z.object({
@@ -31,6 +32,7 @@ const Register: React.FC = () => {
     setError(null);
     try {
       await api.post('/auth/register', data);
+      toast.success('Đăng ký tài khoản thành công! Vui lòng đăng nhập.');
       navigate('/login?registered=true');
     } catch (err: any) {
       setError(err.response?.data?.message || 'Đã có lỗi xảy ra. Vui lòng thử lại.');

@@ -47,6 +47,10 @@ export class UserService {
       throw new Error('Mật khẩu cũ không chính xác');
     }
 
+    if (newPassword === oldPassword) {
+      throw new Error('Mật khẩu mới không được trùng với mật khẩu cũ');
+    }
+
     const salt = await bcrypt.genSalt(10);
     const newPasswordHash = await bcrypt.hash(newPassword, salt);
 

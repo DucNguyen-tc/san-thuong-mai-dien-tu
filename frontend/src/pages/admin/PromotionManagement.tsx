@@ -44,6 +44,10 @@ export default function PromotionManagement() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (formData.discount_type === 'PERCENT' && (formData.discount_value < 0 || formData.discount_value > 100)) {
+      toast.error('Mức giảm theo phần trăm phải từ 0% đến 100%');
+      return;
+    }
     setIsSubmitting(true);
     try {
       const payload = {
@@ -255,7 +259,7 @@ export default function PromotionManagement() {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Mức giảm</label>
-                    <input required type="number" min={1} value={formData.discount_value} onChange={e => setFormData({...formData, discount_value: Number(e.target.value)})} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-blue-500 focus:border-blue-500" />
+                    <input required type="number" min={formData.discount_type === 'PERCENT' ? 0 : 1} max={formData.discount_type === 'PERCENT' ? 100 : undefined} value={formData.discount_value} onChange={e => setFormData({...formData, discount_value: Number(e.target.value)})} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-blue-500 focus:border-blue-500" />
                   </div>
                 </div>
 
