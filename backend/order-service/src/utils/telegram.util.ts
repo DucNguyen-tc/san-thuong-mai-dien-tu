@@ -1,4 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
+import https from 'https';
+
+const ipv4HttpsAgent = new https.Agent({ family: 4 });
 
 export interface TelegramBotUser {
   id: number;
@@ -66,6 +69,7 @@ export class TelegramUtil {
     this.client = axios.create({
       baseURL: `https://api.telegram.org/bot${this.botToken}`,
       timeout: 30000,
+      httpsAgent: ipv4HttpsAgent,
     });
   }
 
@@ -92,6 +96,7 @@ export class TelegramUtil {
     this.client = axios.create({
       baseURL: `https://api.telegram.org/bot${this.botToken}`,
       timeout: 30000,
+      httpsAgent: ipv4HttpsAgent,
     });
   }
 

@@ -3,7 +3,33 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuthStore } from "@/store/useAuthStore";
 import { supportService } from "../../../services/support.service";
 import orderService from "../../../services/orderService";
-import { AlertCircle, CheckCircle, Send, ArrowLeft, Package, Calendar, DollarSign } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle, Send, ArrowLeft, Package, Calendar, DollarSign } from "lucide-react";
+
+/**
+ * Phát hiện nhanh thông tin cá nhân nhạy cảm (PII) trong nội dung ticket
+ */
+function detectSensitiveInfo(text: string): string[] {
+  const warnings: string[] = [];
+  if (!text.trim()) return warnings;
+
+  if (/\b\d{9}\b|\b\d{12}\b/.test(text)) {
+    warnings.push("Số CCCD/CMND");
+  }
+  if (/\b(?:\d[ -]*?){13,19}\b/.test(text)) {
+    warnings.push("Số thẻ ngân hàng");
+  }
+  if (/\b(?:0|\+84)(?:\d[ .-]?){8,10}\b/.test(text)) {
+    warnings.push("Số điện thoại");
+  }
+  if (/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(text)) {
+    warnings.push("Email cá nhân");
+  }
+  if (/\b(mật khẩu|mat khau|password|mã otp|otp|mã pin|pin)\b/i.test(text)) {
+    warnings.push("Mật khẩu / Mã OTP");
+  }
+
+  return warnings;
+}
 
 export const NewTicket: React.FC = () => {
   const navigate = useNavigate();
@@ -231,6 +257,19 @@ export const NewTicket: React.FC = () => {
               className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
               required
             />
+            {(() => {
+              const piiWarnings = detectSensitiveInfo(`${subject} ${content}`);
+              if (piiWarnings.length === 0) return null;
+              return (
+                <div className="mt-2.5 p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-2.5 text-xs text-amber-800">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold">Cảnh báo bảo mật:</span> Nội dung có thể chứa thông tin cá nhân nhạy cảm (
+                    <span className="font-semibold">{piiWarnings.join(", ")}</span>). Vui lòng cân nhắc xóa trước khi gửi để tránh lộ thông tin.
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           <button

@@ -47,10 +47,11 @@ export class VisualService {
       );
     }
 
-    // 2. Thực hiện kNN Query trên Elasticsearch
+    // 2. Thực hiện kNN Query trên Elasticsearch (lọc bỏ kết quả dưới ngưỡng min_score)
     const esResponse = await esClient.search({
       index: env.ELASTICSEARCH_INDEX,
       size: safeLimit,
+      min_score: env.VISUAL_SEARCH_MIN_SCORE,
       knn: {
         field: "image_vector",
         query_vector: imageVector,
