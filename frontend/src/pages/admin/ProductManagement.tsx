@@ -313,12 +313,12 @@ export default function ProductManagement() {
       {/* View Modal */}
       {viewingProduct && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl shadow-lg w-full max-w-lg overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
+          <div className="bg-white rounded-xl shadow-lg w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between shrink-0">
               <h2 className="text-lg font-bold text-gray-900">Chi tiết sản phẩm</h2>
-              <button onClick={() => setViewingProduct(null)} className="text-gray-500 hover:text-gray-700">✕</button>
+              <button onClick={() => setViewingProduct(null)} className="text-gray-500 hover:text-gray-700 cursor-pointer">✕</button>
             </div>
-            <div className="p-6 space-y-4 text-sm text-gray-700">
+            <div className="p-6 space-y-4 text-sm text-gray-700 overflow-y-auto flex-1">
               <div className="flex justify-center mb-4">
                 <div className="w-32 h-32 bg-gray-50 rounded-xl border border-gray-200 p-2">
                   <img src={getPrimaryImageUrl(viewingProduct) || 'https://via.placeholder.com/150'} alt="" className="w-full h-full object-contain" />

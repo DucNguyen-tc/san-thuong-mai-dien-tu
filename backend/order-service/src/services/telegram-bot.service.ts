@@ -8,6 +8,7 @@ export class TelegramBotService {
   private isRunning: boolean = false;
   private shouldStop: boolean = false;
   private lastUpdateId: number = 0;
+  private pendingEditTickets = new Map<number, { ticketId: string; messageId?: number }>();
 
   public static getInstance(): TelegramBotService {
     if (!TelegramBotService.instance) {
@@ -86,6 +87,8 @@ export class TelegramBotService {
           this.lastUpdateId = update.update_id;
           if (update.message && update.message.text) {
             await this.handleIncomingMessage(update.message);
+          } else if (update.callback_query) {
+            await this.handleCallbackQuery(update.callback_query);
           }
         }
       } catch (error: any) {
@@ -95,6 +98,56 @@ export class TelegramBotService {
       }
     }
     this.isRunning = false;
+  }
+
+  /**
+   * Xử lý sự kiện bấm nút Inline Keyboard trên Telegram
+   */
+  private async handleCallbackQuery(query: NonNullable<TelegramUpdate['callback_query']>): Promise<void> {
+    const chatId = query.message?.chat?.id;
+    const messageId = query.message?.message_id;
+    const data = query.data || '';
+
+    if (!chatId || !telegramUtil.isAuthorized(chatId)) {
+      await telegramUtil.answerCallbackQuery(query.id, '⛔ Bạn không có quyền thực hiện thao tác này.');
+      return;
+    }
+
+    if (data.startsWith('approve_ticket:')) {
+      const ticketId = data.slice('approve_ticket:'.length);
+      const supportUrl = process.env.SUPPORT_SERVICE_URL || 'http://support-service:3009';
+      try {
+        const res = await fetch(
+          `${supportUrl}/api/support/tickets/internal/tickets/${ticketId}/approve-and-send`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }
+        );
+        const json: any = await res.json().catch(() => ({}));
+        if (!res.ok || !json?.success) {
+          await telegramUtil.answerCallbackQuery(query.id, `❌ Lỗi: ${json?.message || 'Không thể gửi'}`);
+          return;
+        }
+        await telegramUtil.answerCallbackQuery(query.id, '✅ Đã gửi phản hồi cho khách hàng!');
+        if (messageId) {
+          await telegramUtil.clearInlineKeyboard(chatId, messageId);
+        }
+        await telegramUtil.sendMessage('✅ <b>Đã duyệt và gửi phản hồi AI cho khách hàng thành công!</b>', String(chatId));
+      } catch (err: any) {
+        console.error('[TelegramBotService] Lỗi approve_ticket:', err?.message || err);
+        await telegramUtil.answerCallbackQuery(query.id, '❌ Không kết nối được tới support-service');
+      }
+    } else if (data.startsWith('edit_ticket:')) {
+      const ticketId = data.slice('edit_ticket:'.length);
+      this.pendingEditTickets.set(chatId, { ticketId, messageId });
+      await telegramUtil.answerCallbackQuery(query.id, '✏️ Hãy nhập nội dung mới');
+      await telegramUtil.sendMessage(
+        '✏️ <b>Hãy nhập nội dung phản hồi mới</b> (tối thiểu 5 ký tự) để gửi cho khách hàng.\n\nGõ <code>/cancel</code> nếu muốn hủy.',
+        String(chatId)
+      );
+    }
   }
 
   /**
@@ -117,6 +170,49 @@ Xin chào <b>${senderName}</b>, bạn chưa được cấp quyền quản trị 
 `.trim();
       await telegramUtil.sendMessage(unauthorizedMsg, String(chatId));
       return;
+    }
+
+    const pendingEdit = this.pendingEditTickets.get(chatId);
+    if (pendingEdit) {
+      if (rawText === '/cancel') {
+        this.pendingEditTickets.delete(chatId);
+        await telegramUtil.sendMessage('❌ Đã hủy chỉnh sửa phản hồi.', String(chatId));
+        return;
+      }
+      if (!rawText.startsWith('/')) {
+        if (rawText.length < 5) {
+          await telegramUtil.sendMessage(
+            '⚠️ Nội dung phản hồi tối thiểu 5 ký tự. Vui lòng nhập lại hoặc gõ <code>/cancel</code> để hủy.',
+            String(chatId)
+          );
+          return;
+        }
+        this.pendingEditTickets.delete(chatId);
+        const supportUrl = process.env.SUPPORT_SERVICE_URL || 'http://support-service:3009';
+        try {
+          const res = await fetch(
+            `${supportUrl}/api/support/tickets/internal/tickets/${pendingEdit.ticketId}/approve-and-send`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ final_response: rawText }),
+            }
+          );
+          const json: any = await res.json().catch(() => ({}));
+          if (!res.ok || !json?.success) {
+            await telegramUtil.sendMessage(`❌ Lỗi khi gửi: ${json?.message || 'Không thể gửi phản hồi'}`, String(chatId));
+            return;
+          }
+          if (pendingEdit.messageId) {
+            await telegramUtil.clearInlineKeyboard(chatId, pendingEdit.messageId);
+          }
+          await telegramUtil.sendMessage('✅ <b>Đã cập nhật nội dung và gửi phản hồi cho khách hàng thành công!</b>', String(chatId));
+        } catch (err: any) {
+          console.error('[TelegramBotService] Lỗi gửi phản hồi đã sửa:', err?.message || err);
+          await telegramUtil.sendMessage('❌ Không kết nối được tới support-service.', String(chatId));
+        }
+        return;
+      }
     }
 
     // 2. Phân tích cú pháp lệnh (Command Parser)

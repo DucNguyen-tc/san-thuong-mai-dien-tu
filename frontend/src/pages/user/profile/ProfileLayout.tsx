@@ -18,6 +18,7 @@ const sidebarItems: { key: TabKey; label: string; icon: string; path?: string }[
 
 const ProfileLayout: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [avatarError, setAvatarError] = useState(false);
   const tabFromUrl = searchParams.get("tab") as TabKey | null;
   const [activeTab, setActiveTab] = useState<TabKey>(
     tabFromUrl && ["profile", "addresses", "orders", "password"].includes(tabFromUrl)
@@ -58,11 +59,13 @@ const ProfileLayout: React.FC = () => {
         {/* User Card */}
         <div className="flex items-center gap-4 mb-10 p-4 bg-white rounded-xl border border-outline-variant">
           <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-primary-container bg-surface-container flex items-center justify-center">
-            {user?.avatar_url ? (
+            {user?.avatar_url && !avatarError ? (
               <img
                 className="w-full h-full object-cover"
                 src={user.avatar_url}
                 alt="Avatar"
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarError(true)}
               />
             ) : (
               <span className="material-symbols-outlined text-3xl text-outline">
@@ -80,7 +83,9 @@ const ProfileLayout: React.FC = () => {
 
         {/* Nav items */}
         <nav className="space-y-1">
-          {sidebarItems.map(({ key, label, icon, path }) => (
+          {sidebarItems
+            .filter(({ key }) => !(key === "password" && (user as any)?.auth_provider === "GOOGLE"))
+            .map(({ key, label, icon, path }) => (
             <button
               key={key}
               onClick={() => handleTabChange(key, path)}
@@ -114,7 +119,14 @@ const ProfileLayout: React.FC = () => {
         {activeTab === "profile" && <ProfileInfo />}
         {activeTab === "addresses" && <AddressManager />}
         {activeTab === "orders" && <OrderManager />}
-        {activeTab === "password" && <ChangePassword />}
+        {activeTab === "password" &&
+          ((user as any)?.auth_provider === "GOOGLE" ? (
+            <div className="bg-white rounded-xl border border-outline-variant p-6 text-sm text-gray-600">
+              Tài khoản đang đăng nhập bằng Google, không sử dụng mật khẩu nội bộ.
+            </div>
+          ) : (
+            <ChangePassword />
+          ))}
       </div>
     </div>
   );

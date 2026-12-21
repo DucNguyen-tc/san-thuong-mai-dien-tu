@@ -24,6 +24,7 @@ export default function ProductModal({ isOpen, onClose, onSuccess, editingProduc
     description: '',
     category_id: '',
     image_url: '',
+    is_active: true,
   });
   
   const [variants, setVariants] = useState<{ id?: string, attributes: Record<string, string>, price: number, stock_quantity: number, image_url?: string }[]>([]);
@@ -36,6 +37,7 @@ export default function ProductModal({ isOpen, onClose, onSuccess, editingProduc
           description: editingProduct.description || '',
           category_id: editingProduct.category_id,
           image_url: getPrimaryImageUrl(editingProduct) || '',
+          is_active: editingProduct.is_active ?? true,
         });
         
         if (editingProduct.variants && editingProduct.variants.length > 0) {
@@ -53,7 +55,7 @@ export default function ProductModal({ isOpen, onClose, onSuccess, editingProduc
           setVariants([{ attributes: {}, price: 0, stock_quantity: 0 }]);
         }
       } else {
-        setFormData({ name: '', description: '', category_id: '', image_url: '' });
+        setFormData({ name: '', description: '', category_id: '', image_url: '', is_active: true });
         setVariants([{ attributes: {}, price: 0, stock_quantity: 0 }]);
       }
       getCategoryTree().then(setCategories).catch(() => {});
@@ -121,6 +123,7 @@ export default function ProductModal({ isOpen, onClose, onSuccess, editingProduc
         name: formData.name,
         description: formData.description,
         category_id: formData.category_id,
+        is_active: formData.is_active,
         variants: variants.map(v => ({
           attributes: v.attributes,
           price: v.price,
@@ -187,6 +190,26 @@ export default function ProductModal({ isOpen, onClose, onSuccess, editingProduc
                   </optgroup>
                 ))}
               </select>
+            </div>
+
+            <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200">
+              <div>
+                <span className="text-sm font-medium text-gray-700 block">Trạng thái kinh doanh</span>
+                <span className="text-xs text-gray-500">
+                  {formData.is_active ? 'Sản phẩm đang hiển thị và cho phép đặt hàng' : 'Sản phẩm sẽ bị ẩn khỏi trang mua sắm'}
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={formData.is_active}
+                  onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
+                  className="w-4 h-4 text-blue-600 rounded border-gray-300 focus:ring-blue-500"
+                />
+                <span className={`text-sm font-semibold ${formData.is_active ? 'text-green-600' : 'text-red-600'}`}>
+                  {formData.is_active ? 'Đang bán' : 'Ngừng bán'}
+                </span>
+              </label>
             </div>
 
             <div>

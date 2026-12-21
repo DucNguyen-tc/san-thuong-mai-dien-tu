@@ -258,6 +258,10 @@ export class TicketService {
 
     const senderType = userRole === "CUSTOMER" ? SenderType.CUSTOMER : SenderType.STAFF;
 
+    const shouldReanalyze =
+      senderType === SenderType.CUSTOMER &&
+      (ticket.status === TicketStatus.RESPONDED || ticket.status === TicketStatus.RESOLVED);
+
     // Transaction lưu message + cập nhật status nếu cần
     const message = await prisma.$transaction(async (tx) => {
       const newMsg = await tx.ticketMessage.create({
@@ -272,10 +276,7 @@ export class TicketService {
 
       // Nếu khách phản hồi lại một ticket đã được phản hồi (RESPONDED) hoặc đóng (RESOLVED)
       // thì tự động chuyển sang REOPENED theo State Machine
-      if (
-        senderType === SenderType.CUSTOMER &&
-        (ticket.status === TicketStatus.RESPONDED || ticket.status === TicketStatus.RESOLVED)
-      ) {
+      if (shouldReanalyze) {
         await tx.ticket.update({
           where: { id: ticketId },
           data: { status: TicketStatus.REOPENED }
@@ -284,6 +285,12 @@ export class TicketService {
 
       return newMsg;
     });
+
+    if (shouldReanalyze) {
+      TicketAnalyzerPipeline.processCustomerReply(ticketId).catch((err) => {
+        console.error(`[TicketService] Lỗi kích hoạt AI soạn lại cho ticket ${ticketId}:`, err);
+      });
+    }
 
     return message;
   }

@@ -53,6 +53,11 @@ const Login: React.FC = () => {
   };
 
   const handleGoogleLogin = () => {
+    if (from && from !== '/') {
+      sessionStorage.setItem('post_login_redirect', from);
+    } else {
+      sessionStorage.removeItem('post_login_redirect');
+    }
     window.location.href = 'http://localhost:3001/api/auth/google';
   };
 

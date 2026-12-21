@@ -475,12 +475,8 @@ export const AdminTickets: React.FC = () => {
               className="w-full py-2 px-3 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white cursor-pointer"
             >
               <option value="ALL">Mọi trạng thái</option>
-              <option value="OPEN">Mới tiếp nhận</option>
               <option value="PENDING_REVIEW">Chờ CSKH duyệt</option>
               <option value="RESPONDED">Đã phản hồi</option>
-              <option value="REOPENED">Khách phản hồi lại</option>
-              <option value="RESOLVED">Đã giải quyết</option>
-              <option value="CLOSED">Đã đóng</option>
             </select>
           </div>
 

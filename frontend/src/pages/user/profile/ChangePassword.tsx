@@ -17,13 +17,17 @@ const ChangePassword: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSuccessMsg('');
+    setErrorMsg('');
+    if (formData.new_password === formData.old_password) {
+      setErrorMsg('Mật khẩu mới không được trùng với mật khẩu cũ');
+      return;
+    }
     if (formData.new_password !== formData.confirm_password) {
       setErrorMsg('Mật khẩu xác nhận không khớp');
       return;
     }
     setLoading(true);
-    setSuccessMsg('');
-    setErrorMsg('');
     try {
       await api.patch('/users/change-password', {
         old_password: formData.old_password,

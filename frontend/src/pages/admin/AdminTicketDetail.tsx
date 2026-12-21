@@ -61,6 +61,7 @@ export const AdminTicketDetail: React.FC = () => {
   // Accordion state for RAG chunks
   const [expandedChunks, setExpandedChunks] = useState<Record<number, boolean>>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const latestRespIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -75,12 +76,11 @@ export const AdminTicketDetail: React.FC = () => {
       setTicket(data);
 
       // Latest response (AI draft or saved response)
-      if (!silent) {
-        const latestResp = data.responses && data.responses.length > 0 ? data.responses[0] : null;
-        if (latestResp) {
-          setEditorText(latestResp.final_response || latestResp.ai_draft || "");
-          setStaffNotes(latestResp.staff_notes || "");
-        }
+      const latestResp = data.responses && data.responses.length > 0 ? data.responses[0] : null;
+      if (latestResp && (!silent || latestResp.id !== latestRespIdRef.current)) {
+        latestRespIdRef.current = latestResp.id;
+        setEditorText(latestResp.final_response || latestResp.ai_draft || "");
+        setStaffNotes(latestResp.staff_notes || "");
       }
     } catch (err: any) {
       if (!silent) {

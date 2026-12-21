@@ -1,4 +1,7 @@
 import axios, { AxiosInstance } from 'axios';
+import https from 'https';
+
+const ipv4HttpsAgent = new https.Agent({ family: 4 });
 
 export interface TelegramBotUser {
   id: number;
@@ -26,6 +29,22 @@ export interface TelegramUpdate {
     date: number;
     text?: string;
   };
+  callback_query?: {
+    id: string;
+    from: {
+      id: number;
+      first_name: string;
+      username?: string;
+    };
+    message?: {
+      message_id: number;
+      chat: {
+        id: number;
+      };
+      text?: string;
+    };
+    data?: string;
+  };
 }
 
 export class TelegramUtil {
@@ -50,6 +69,7 @@ export class TelegramUtil {
     this.client = axios.create({
       baseURL: `https://api.telegram.org/bot${this.botToken}`,
       timeout: 30000,
+      httpsAgent: ipv4HttpsAgent,
     });
   }
 
@@ -76,6 +96,7 @@ export class TelegramUtil {
     this.client = axios.create({
       baseURL: `https://api.telegram.org/bot${this.botToken}`,
       timeout: 30000,
+      httpsAgent: ipv4HttpsAgent,
     });
   }
 
@@ -241,7 +262,7 @@ export class TelegramUtil {
         params: {
           offset,
           timeout,
-          allowed_updates: JSON.stringify(['message']),
+          allowed_updates: JSON.stringify(['message', 'callback_query']),
         },
         timeout: (timeout + 5) * 1000,
       });
@@ -261,6 +282,32 @@ export class TelegramUtil {
 
   private sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  public async answerCallbackQuery(callbackQueryId: string, text?: string): Promise<void> {
+    if (!this.isConfigured()) return;
+    try {
+      await this.client.post('/answerCallbackQuery', {
+        callback_query_id: callbackQueryId,
+        text,
+        show_alert: false,
+      });
+    } catch (error: any) {
+      console.error('[TelegramUtil] Lỗi answerCallbackQuery:', error.message);
+    }
+  }
+
+  public async clearInlineKeyboard(chatId: number | string, messageId: number): Promise<void> {
+    if (!this.isConfigured()) return;
+    try {
+      await this.client.post('/editMessageReplyMarkup', {
+        chat_id: chatId,
+        message_id: messageId,
+        reply_markup: { inline_keyboard: [] },
+      });
+    } catch (error: any) {
+      console.error('[TelegramUtil] Lỗi clearInlineKeyboard:', error.message);
+    }
   }
 }
 

@@ -96,16 +96,30 @@ export class CartService {
       throw new BadRequestError('Sản phẩm này đã ngừng kinh doanh');
     }
 
+    const availableStock = Math.max(
+      0,
+      Number(liveVariant.stock_quantity || 0) - Number(liveVariant.stock_reserved || 0)
+    );
+
     // Upsert CartItem
     const existingItem = await prisma.cartItem.findFirst({
       where: { cart_id: cart.id, variant_id: input.variant_id }
     });
 
+    const targetQuantity = (existingItem?.quantity || 0) + input.quantity;
+    if (targetQuantity > availableStock) {
+      throw new BadRequestError(
+        availableStock > 0
+          ? `Số lượng vượt quá tồn kho khả dụng (chỉ còn ${availableStock} sản phẩm)`
+          : 'Sản phẩm hiện đã hết hàng'
+      );
+    }
+
     if (existingItem) {
       return prisma.cartItem.update({
         where: { id: existingItem.id },
         data: {
-          quantity: existingItem.quantity + input.quantity,
+          quantity: targetQuantity,
           unit_price_snapshot: liveVariant.price, // Sync latest price just in case
         }
       });
@@ -133,6 +147,36 @@ export class CartService {
 
     if (!existingItem) {
       throw new NotFoundError('Sản phẩm không có trong giỏ hàng');
+    }
+
+    // Kiểm tra tồn kho thực tế từ Catalog Service
+    let liveVariant: any;
+    try {
+      const response = await axios.post(`${CATALOG_URL}/api/catalog/variants/bulk`, {
+        variantIds: [existingItem.variant_id]
+      });
+      if (response.data?.success && response.data.data.length > 0) {
+        liveVariant = response.data.data[0];
+      }
+    } catch (error) {
+      console.error('Failed to fetch variant details', error);
+      throw new BadRequestError('Không thể kiểm tra tồn kho sản phẩm lúc này. Vui lòng thử lại sau.');
+    }
+
+    if (!liveVariant || !liveVariant.is_active || !liveVariant.product?.is_active) {
+      throw new BadRequestError('Sản phẩm này đã ngừng kinh doanh hoặc không tồn tại');
+    }
+
+    const availableStock = Math.max(
+      0,
+      Number(liveVariant.stock_quantity || 0) - Number(liveVariant.stock_reserved || 0)
+    );
+    if (quantity > availableStock) {
+      throw new BadRequestError(
+        availableStock > 0
+          ? `Số lượng vượt quá tồn kho khả dụng (chỉ còn ${availableStock} sản phẩm)`
+          : 'Sản phẩm hiện đã hết hàng'
+      );
     }
 
     return prisma.cartItem.update({

@@ -11,6 +11,7 @@ import {
   RefreshCcw,
   CreditCard,
   Loader2,
+  Sparkles,
 } from "lucide-react";
 import { getProductById } from "@/services/productService";
 import { getSimilarProductIds } from "@/services/recommendationService";
@@ -27,12 +28,14 @@ import { useAuthStore } from "@/store/useAuthStore";
 import toast from "react-hot-toast";
 import CatalogProductCard from "@/components/product/CatalogProductCard";
 import SimilarProducts from "@/components/SimilarProducts";
+import { VirtualTryOnModal } from "@/components/product/VirtualTryOnModal";
 
 
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const [tryOnOpen, setTryOnOpen] = useState(false);
   const { addItem } = useCartStore();
   const { isAuthenticated } = useAuthStore();
   const [product, setProduct] = useState<CatalogProduct | null>(null);
@@ -470,7 +473,7 @@ export default function ProductDetail() {
             </div>
 
             {/* Actions */}
-            <div className="grid grid-cols-2 gap-4 mb-8">
+            <div className="grid grid-cols-2 gap-4 mb-4">
               <button
                 disabled={isOutOfStock}
                 onClick={handleBuyNow}
@@ -486,6 +489,42 @@ export default function ProductDetail() {
                 <ShoppingCart size={18} /> Thêm vào giỏ
               </button>
             </div>
+
+            {(() => {
+              const catSlug = product.category?.slug?.toLowerCase() || "";
+              const prodNameLower = product.name.toLowerCase();
+              const isFurniture =
+                catSlug === "furniture" || catSlug === "home-decoration";
+              const isEyewear =
+                catSlug === "sunglasses" ||
+                (catSlug === "accessories" && /(kính|glass|sunglass)/i.test(prodNameLower));
+              const isEarrings =
+                catSlug === "womens-jewellery" ||
+                (catSlug === "watches-jewelry" && /(earring|khuyên|bông tai)/i.test(prodNameLower));
+              const isFashion =
+                catSlug === "mens-shirts" ||
+                catSlug === "tops" ||
+                catSlug === "womens-dresses" ||
+                ((catSlug === "mens-apparel" || catSlug === "womens-apparel") &&
+                  /(áo|shirt|polo|hoodie|jacket|khoác|sweater|t-shirt|váy|đầm|dress)/i.test(prodNameLower));
+              if (!isFurniture && !isEyewear && !isEarrings && !isFashion) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setTryOnOpen(true)}
+                  className="w-full py-3 mb-6 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold rounded-lg transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sparkles size={18} />{" "}
+                  {isFurniture
+                    ? "Thử đặt vào phòng của bạn với AI"
+                    : isEyewear
+                      ? "Thử đeo kính ảo với AI"
+                      : isEarrings
+                        ? "Thử đeo khuyên tai với AI"
+                        : "Thử đồ ảo với AI (Upload ảnh của bạn)"}
+                </button>
+              );
+            })()}
 
             {/* Benefits */}
             <div className="grid grid-cols-2 gap-y-4 gap-x-2 text-sm text-gray-600 bg-gray-50 p-4 rounded-xl">
@@ -550,6 +589,29 @@ export default function ProductDetail() {
         {/* Similar Products */}
         <SimilarProducts productId={product.id} />
       </div>
+
+      <VirtualTryOnModal
+        isOpen={tryOnOpen}
+        onClose={() => setTryOnOpen(false)}
+        productName={product.name}
+        garmentImageUrl={primaryImage}
+        garmentType={(() => {
+          const slug = product.category?.slug?.toLowerCase() || "";
+          if (slug === "furniture" || slug === "home-decoration") return "furniture";
+          if (slug === "sunglasses") return "eyewear";
+          if (
+            slug === "womens-jewellery" ||
+            (slug === "watches-jewelry" && /(earring|khuyên|bông tai)/i.test(product.name))
+          ) {
+            return "earrings";
+          }
+          if (slug === "womens-dresses" || /\b(dress|váy|đầm|jumpsuit)\b/i.test(product.name)) {
+            return "dresses";
+          }
+          return "upper_body";
+        })()}
+        onAddToCart={() => handleAddToCart(true)}
+      />
     </div>
   );
 }

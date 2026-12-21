@@ -164,12 +164,7 @@ export class PaymentService {
     }
     
     if (!isVerified) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[DEV MODE] Chữ ký VNPAY không hợp lệ nhưng vẫn bỏ qua để test');
-        isVerified = true;
-      } else {
-        throw new BadRequestError('Chữ ký VNPAY không hợp lệ');
-      }
+      throw new BadRequestError('Chữ ký VNPAY không hợp lệ');
     }
 
     const status = isSuccess ? PaymentStatus.SUCCESS : PaymentStatus.FAILED;
@@ -244,12 +239,7 @@ export class PaymentService {
     }
     
     if (!isVerified) {
-      if (process.env.NODE_ENV !== 'production') {
-        console.warn('[DEV MODE] Chữ ký VNPAY không hợp lệ nhưng vẫn bỏ qua để test');
-        isVerified = true;
-      } else {
-        throw new BadRequestError('Chữ ký VNPAY không hợp lệ');
-      }
+      throw new BadRequestError('Chữ ký VNPAY không hợp lệ');
     }
 
     const status = isSuccess ? PaymentStatus.SUCCESS : PaymentStatus.FAILED;
